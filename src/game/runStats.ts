@@ -13,10 +13,11 @@
  * counting past an hour.
  */
 
+import type { Stamp } from './stamps.ts'
 import type { ManeuverStats } from './maneuvers.ts'
 
-/** Everything the game-over screen is given. One shape, declared once. */
-export interface RunSummary {
+/** Snapshot at a delivery or the end of the run. */
+export interface RunStats {
   /** Metres actually driven. */
   distance: number
   /** Driving time only — `drive.ts` does not accumulate while waiting, paused
@@ -27,14 +28,17 @@ export interface RunSummary {
   deliveries: number
   maneuvers: ManeuverStats
   score: number
-  /** How the run ended. `'quit'` is the player ending it with ESC. */
-  reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'
+  stamps: Stamp[]
   /**
    * Which route this was. Carried here rather than read from the URL on the
    * results screen: the URL is not guaranteed to exist — it will not at all if
    * this ever ships as an app — and a run has to be able to name itself.
    */
   seed: number
+}
+
+export interface RunSummary extends RunStats {
+  reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'
 }
 
 /**

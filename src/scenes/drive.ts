@@ -54,7 +54,8 @@ import {
 import type { RoadSampler } from '../game/routeplan.ts'
 import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
 import { createProgress, advanceProgress } from '../game/progress.ts'
-import type { RunSummary } from '../game/runStats.ts'
+import { earnedStamps } from '../game/stamps.ts'
+import type { RunStats, RunSummary } from '../game/runStats.ts'
 import {
   aabbOverlap, checkTruckOffroad, checkTruckTrafficCollision, pixelMaskBounds, rasterBounds,
   type Bounds, type OffroadResult,
@@ -123,6 +124,8 @@ export function createDriveScene(
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
   let elapsedMs = 0
+  let iceM = 0
+  let fewestCans = Infinity
   let blinkPhase = true
   let blinkAccum = 0
   let engineStarted = false
@@ -246,14 +249,14 @@ export function createDriveScene(
   const { mission, score } = progress
 
   /** What the run was worth so far — the same numbers however it ends. */
-  const summarize = (reason: RunSummary['reason']): RunSummary => ({
+  const snapshot = (): RunStats => ({
     distance: v.distance,
     elapsedMs,
     canisters: progress.canisters,
     deliveries: mission.deliveryCount,
     maneuvers: { ...maneuvers.stats },
     score: score.points,
-    reason,
+    stamps: earnedStamps({ deliveries: mission.deliveryCount, ...maneuvers.stats, iceM, fewestCans }),
     seed: gameSeed,
   })
 
@@ -261,7 +264,7 @@ export function createDriveScene(
   const quitRun = (): void => {
     gameOverFired = true
     stopEngine()
-    onRunEnd(summarize('quit'))
+    onRunEnd({ ...snapshot(), reason: 'quit' })
   }
 
   /** Centre-screen note with its own life, in ms: NEW LOAD, +10s and the like. */
@@ -412,6 +415,7 @@ export function createDriveScene(
       braking = input.brake
       const gearBefore = v.gear
 
+      const previousM = v.distance
       const surface: Surface = getSurfaceAt(v.distance)
       const grip = getGripAt(v.distance)
       // Engine pull = surface grip × mass: a heavier truck accelerates slower.
@@ -722,6 +726,7 @@ export function createDriveScene(
         }
       }
 
+      if (surface === 'ice' && !isOffRoad) iceM += v.distance - previousM
       const award = trackManeuvers(maneuvers, score, v,
         getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M, 100), isOffRoad, dt)
       if (award) {
@@ -739,6 +744,7 @@ export function createDriveScene(
       }
 
       if (delivered) {
+        fewestCans = Math.min(fewestCans, delivered.canisters)
         // The new leg's budget, shown once. Without this the clock only ever
         // counts down and a veteran cannot read what the route is going to be —
         // which is half the reason the budget knows the road at all.
@@ -777,7 +783,7 @@ export function createDriveScene(
       function triggerGameOver(reason: 'fuel' | 'offroad' | 'timeout' | 'crash') {
         gameOverFired = true
         stopEngine()
-        onRunEnd(summarize(reason))
+        onRunEnd({ ...snapshot(), reason })
       }
     },
 
