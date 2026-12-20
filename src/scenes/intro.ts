@@ -5,7 +5,7 @@ import {
 import { sideA } from '../audio/tape.ts'
 import { COLS } from '../config.ts'
 import { getPrefs, updatePrefs, VOLUME_STEP } from '../game/prefs.ts'
-import { bestRun, storedRuns, type RunRecord } from '../game/hiscore.ts'
+import { bestRun, storedRuns, historicalRuns, type RunRecord } from '../game/hiscore.ts'
 import { center, pageHeader, pageFooter } from './menuScreen.ts'
 
 const SCREEN = parseSCR(sideA.screen)
@@ -63,14 +63,17 @@ function controls(ctx: CanvasRenderingContext2D): void {
   pageFooter(ctx, 'ENTER / ESC   BACK')
 }
 
-function records(ctx: CanvasRenderingContext2D, runs: readonly RunRecord[]): void {
+function records(ctx: CanvasRenderingContext2D, runs: RunRecord[], archive: RunRecord[]): void {
   pageHeader(ctx, 'LOGBOOK')
-  center(ctx, 'BEST RUNS', 4, C.B_YELLOW)
-  if (runs.length === 0) center(ctx, 'NO RUNS YET', 11, C.WHITE)
-  runs.slice(0, 10).forEach(({ score, seed }, i) => {
-    const line = `${String(i + 1).padStart(2)} ${String(score).padStart(8)}  SEED ${seed}`
-    drawText(ctx, line, 2 * CELL, (7 + i) * CELL, i === 0 ? C.B_YELLOW : C.WHITE)
-  })
+  for (const [index, table] of [runs, archive].entries()) {
+    const row = 4 + index * 8
+    center(ctx, index === 0 ? 'NORTHERN LIGHTS' : 'HISTORICAL', row, C.B_YELLOW)
+    if (!table.length) center(ctx, 'NO RUNS YET', row + 3, C.WHITE)
+    table.forEach(({ score, seed }, i) => {
+      const line = `${i + 1} ${String(score).padStart(8)}  SEED ${seed}`
+      drawText(ctx, line, 2 * CELL, (row + 2 + i) * CELL, i === 0 ? C.B_YELLOW : C.WHITE)
+    })
+  }
   pageFooter(ctx, 'ENTER / ESC   BACK')
 }
 
@@ -85,6 +88,7 @@ export function createIntroScene(onStart: () => void): Scene {
   let escapeWasHeld = false
   const bestLine = bestRunLine(bestRun())
   const runs = storedRuns()
+  const archive = historicalRuns()
 
   return {
     name: 'intro',
@@ -150,7 +154,7 @@ export function createIntroScene(onStart: () => void): Scene {
           pageFooter(ctx, 'ESC   BACK')
           break
         case 'CONTROLS': controls(ctx); break
-        case 'LOGBOOK': records(ctx, runs)
+        case 'LOGBOOK': records(ctx, runs, archive)
       }
     },
   }

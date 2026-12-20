@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DRIVER_NAME, HISCORE_KEY, bestRun, recordRun, storedRuns } from '../hiscore.ts'
+import { DRIVER_NAME, HISCORE_KEY, bestRun, recordRun, storedRuns, historicalRuns } from '../hiscore.ts'
 
 /** zx-kit namespaces the table as `zxkit:<key>:hiscore`. */
 const STORAGE_KEY = `zxkit:${HISCORE_KEY}:hiscore`
@@ -96,4 +96,16 @@ describe('hiscore — storage', () => {
 
     expect(storedRuns()).toEqual([{ name: DRIVER_NAME, score: 700, seed: 42 }])
   })
+})
+
+it('starts a new competition and leaves the original five places readable and untouched', () => {
+  const historical = JSON.stringify({
+    version: 1, timestamp: Date.now(), data: [{ name: DRIVER_NAME, score: 9000, seed: 42 }],
+  })
+  localStorage.setItem('zxkit:iceroads:hiscore', historical)
+  expect(bestRun()).toBeNull()
+  expect(recordRun(20, 42).newBest).toBe(true)
+  expect(localStorage.getItem('zxkit:iceroads:hiscore')).toEqual(historical)
+  expect(historicalRuns()).toEqual([{ name: DRIVER_NAME, score: 9000, seed: 42 }])
+  expect(storedRuns().map(r => r.score)).toEqual([20])
 })
