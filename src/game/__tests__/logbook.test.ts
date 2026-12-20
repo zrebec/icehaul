@@ -61,6 +61,49 @@ describe('the driver logbook', () => {
     })
   })
 
+  it('rebases outstanding checkpoints on another tab without adding either distance twice', () => {
+    const tab = openLogbook()
+    const save = tab.startRun()
+    save(first)
+    const quota = () => { throw new DOMException('Full', 'QuotaExceededError') }
+    const writes = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(quota)
+    save({ ...first, deliveries: 2, distance: 10000, score: 2550, stamps: ['pass'] })
+    expect(tab.temporary).toBe(true)
+    const other = openLogbook()
+    other.startRun()({ ...first, distance: 250, deliveries: 0, seed: 77, score: 20, stamps: ['ice'], reason: 'crash' })
+    writes.mockImplementationOnce(quota)
+    save({ ...first, deliveries: 2, distance: 10050, score: 2560 })
+    expect(tab.data.totalM).toBeCloseTo(10300)
+    expect(tab.data.routes).toEqual({ 42: 2560, 77: 20 })
+    other.startRun()({ ...first, distance: 5100, score: 3000, reason: 'fuel' })
+    expect(save({ ...first, deliveries: 2, distance: 10100, score: 2570, reason: 'timeout' }))
+      .toEqual({ best: 3000, newBest: false })
+    expect(tab.temporary).toBe(false)
+    const stored = openLogbook().data
+    expect(stored.totalM).toBeCloseTo(15450)
+    expect(stored.longestM).toBe(10100)
+    expect(stored.deliveries).toBe(3)
+    expect(stored.routes).toEqual({ 42: 3000, 77: 20 })
+    expect(stored.stamps).toEqual(['first', 'ice', 'pass', 'eco'])
+    expect(stored.cards).toEqual(['last-bend', 'the-crossing', 'recovery', 'empty', 'closed'])
+  })
+
+  it('never retries over a newer save format written during a quota failure', () => {
+    const tab = openLogbook()
+    const save = tab.startRun()
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+    save(first)
+    const future = '{"version":9,"timestamp":0,"data":{"new":true}}'
+    localStorage.setItem(key, future)
+    save({ ...first, distance: 5100, reason: 'offroad' })
+    expect(localStorage.getItem(key)).toBe(future)
+    expect(tab.temporary).toBe(true)
+    expect(tab.data.totalM).toBeCloseTo(5100)
+    expect(tab.data.cards).toEqual(['last-bend', 'recovery'])
+  })
+
   it('recovers valid fields, ignores foreign ids and drops invalid counts and seeds', () => {
     localStorage.setItem(key, JSON.stringify({ version: 1, timestamp: 0, data: {
       totalM: -1, longestM: 'x', deliveries: 1.5, cards: ['empty', 'empty', 'constructor', null],

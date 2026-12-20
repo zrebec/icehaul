@@ -43,6 +43,20 @@ function sanitize(raw?: Partial<LogbookData> | null): LogbookData {
   }
 }
 
+/** Only new metres and deliveries are additive. Records take the maximum,
+ * and a card or stamp can only be earned once. */
+function credit(target: LogbookData, delta: LogbookData): void {
+  target.totalM += delta.totalM
+  target.deliveries += delta.deliveries
+  target.longestM = Math.max(target.longestM, delta.longestM)
+  target.stamps = STAMP_IDS.filter(id => target.stamps.includes(id) || delta.stamps.includes(id))
+  target.cards = ALBUM.filter(id => target.cards.includes(id) || delta.cards.includes(id))
+  for (const [key, score] of Object.entries(delta.routes)) {
+    const seed = Number(key)
+    target.routes[seed] = Math.max(target.routes[seed] ?? 0, score)
+  }
+}
+
 /** Open once at boot. Memory stays authoritative if the browser blocks storage. */
 export function openLogbook() {
   let data = sanitize()
@@ -53,16 +67,20 @@ export function openLogbook() {
     deserialize: raw => { data = sanitize(raw) },
   })
 
-  function canWrite(): boolean {
+  // Keep the unsaved contribution separate from the durable snapshot. A
+  // later retry can then include another tab's writes without counting the
+  // old snapshot twice, and still checks the on-disk version.
+  let pending: LogbookData | null = null
+  function refresh(): boolean {
     const result = readSave(profile)
+    if (result.ok && pending) credit(data, pending)
     return result.ok || (result.reason !== 'disabled' && result.reason !== 'version_unsupported')
   }
-  let writable = canWrite()
-  let dirty = false
+  let writable = refresh()
 
   return {
     get data(): Readonly<LogbookData> { return data },
-    get temporary() { return !writable || dirty },
+    get temporary() { return !writable || pending !== null },
 
     /** A delivery and the end screen both supply totals since ignition. Credit
      * only the delta, keeping the route record from before this run for ties. */
@@ -71,24 +89,28 @@ export function openLogbook() {
       let delivered = 0
       let previousBest: number | undefined
       return (run: Entry): RouteRecord => {
-        // Incorporate checkpoints from another tab, unless this tab has an
-        // unsaved entry (e.g. after a quota failure).
-        if (writable && !dirty) writable = canWrite()
+        if (writable) writable = refresh()
         previousBest ??= data.routes[run.seed] ?? 0
-        data.totalM += Math.max(0, run.distance - creditedM)
-        data.longestM = Math.max(data.longestM, run.distance)
-        data.deliveries += Math.max(0, run.deliveries - delivered)
-        data.stamps = STAMP_IDS.filter(id => data.stamps.includes(id) || run.stamps.includes(id))
-        const cards = new Set(data.cards)
-        for (let leg = delivered + 1; leg <= run.deliveries; leg++) cards.add(deliveryCard(leg))
+        const cards: Postcard[] = []
+        for (let leg = delivered + 1; leg <= run.deliveries; leg++) cards.push(deliveryCard(leg))
         const ending = run.reason && endingCard(run.reason)
-        if (ending) cards.add(ending)
-        data.cards = ALBUM.filter(id => cards.has(id))
+        if (ending) cards.push(ending)
+        const delta: LogbookData = {
+          totalM: Math.max(0, run.distance - creditedM),
+          longestM: run.distance,
+          deliveries: Math.max(0, run.deliveries - delivered),
+          stamps: run.stamps,
+          cards,
+          routes: run.score > 0 ? { [run.seed]: run.score } : {},
+        }
+        credit(data, delta)
         creditedM = Math.max(creditedM, run.distance)
         delivered = Math.max(delivered, run.deliveries)
-        const best = Math.max(data.routes[run.seed] ?? 0, run.score)
-        if (best > 0) data.routes[run.seed] = best
-        if (writable) dirty = !writeSave(profile).ok
+        if (writable) {
+          if (writeSave(profile).ok) pending = null
+          else credit(pending ??= sanitize(), delta)
+        }
+        const best = data.routes[run.seed] ?? 0
         return { best, newBest: run.score > previousBest && run.score === best }
       }
     },
