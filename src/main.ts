@@ -6,6 +6,7 @@ import {
   initAudio,
   resumeAudio,
   createSceneManager,
+  currentScene,
   pushScene,
   replaceScene,
   updateScenes,
@@ -15,6 +16,7 @@ import {
 } from 'zx-kit'
 
 import { CANVAS_SCALE, GAME_HEIGHT, GAME_WIDTH, SCANLINE_ALPHA, CRT_CURVE_INTENSITY } from './config.ts'
+import { showDelivery } from './scenes/delivery.ts'
 import { createDriveScene } from './scenes/drive.ts'
 import { createGameOverScene } from './scenes/gameover.ts'
 import { createLoadingScene } from './scenes/loading.ts'
@@ -144,7 +146,10 @@ function bootGame(): void {
       // ESC asked to go back to the menu, and the menu shows the best run.
       if (stats.reason === 'quit') showMenu()
       else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu, route))
-    }, gameSeed, (_, stats) => save(stats))
+    }, gameSeed, (receipt, stats) => {
+      save(stats)
+      showDelivery(scenes, receipt)
+    })
     replaceScene(scenes, drive)
   }
 
@@ -158,10 +163,15 @@ function bootGame(): void {
     last = now
 
     updateScenes(scenes, dt)
-    renderScenes(scenes, ctx)
+    // The full-screen picture covers the road. Skip the lower scene so
+    // neither its deferred glow nor a debug overlay leaks onto the card.
+    const top = currentScene(scenes)
+    const card = top?.name === 'delivery' || top?.name === 'gameover'
+    if (card) top.render(ctx)
+    else renderScenes(scenes, ctx)
 
     tickUI(dt)
-    renderUI(ctx)
+    if (!card) renderUI(ctx)
 
     if (SCANLINE_ALPHA > 0) drawScanlines(ctx, SCANLINE_ALPHA)
 
@@ -173,7 +183,7 @@ function bootGame(): void {
 
     // After the glow, so the readout is never the thing a halo washes out.
     endDebugFrame()
-    renderDebugOverlay(ctx)
+    if (!card) renderDebugOverlay(ctx)
 
     requestAnimationFrame(frame)
   }

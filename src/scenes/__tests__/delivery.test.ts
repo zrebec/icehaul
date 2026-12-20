@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createSceneManager, currentScene, initInput, pushScene, resetInput, updateScenes,
+  consumePause, isHeld, playPattern,
+} from 'zx-kit'
+import { showDelivery } from '../delivery.ts'
+import type { DeliveryReceipt } from '../../game/progress.ts'
+import { createDriveScene } from '../drive.ts'
+import { muteEngine, unmuteEngine } from '../../audio/engine.ts'
+
+const printed = vi.hoisted(() => [] as string[])
+const art = vi.hoisted(() => [] as string[])
+vi.mock('../../render/postcards.ts', () => ({
+  drawPostcard: (_: unknown, id: string) => art.push(id),
+}))
+vi.mock('zx-kit', async original => {
+  const zx = await original<typeof import('zx-kit')>()
+  return { ...zx, playPattern: vi.fn(), drawText: (_: unknown, text: string) => printed.push(text) }
+})
+vi.mock('../../audio/engine.ts', () => ({
+  muteEngine: vi.fn(), unmuteEngine: vi.fn(), stopEngine: vi.fn(), updateEngine: vi.fn(),
+  startEngine: vi.fn(),
+}))
+
+const receipt: DeliveryReceipt = {
+  index: 11, distanceM: 55000, elapsedMs: 214000, canisters: 3, points: 1490,
+  carriedMs: 3710000, nextBudgetMs: 240000, timeLeftMs: 3950000, fuelAdded: 0.41, tank: 1,
+}
+const ctx = { fillRect: vi.fn(), save: vi.fn(), scale: vi.fn(), restore: vi.fn() } as unknown as CanvasRenderingContext2D
+const key = (key: string, type = 'keydown') => window.dispatchEvent(new KeyboardEvent(type, { key }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  initInput()
+  resetInput()
+  printed.length = art.length = 0
+})
+
+describe('depot stop', () => {
+  it('reveals the intact cyclic card and the actual refill, balance, carry and next budget', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, receipt)
+    const scene = currentScene(stack)!
+    scene.render(ctx)
+    expect(art).toEqual(['last-bend'])
+    expect(printed).toEqual([])
+    key('Enter')
+    updateScenes(stack, 50)
+    updateScenes(stack, 5000)
+    expect(currentScene(stack)).toBe(scene)
+    scene.render(ctx)
+    const lines = printed.join(' ')
+    for (const value of ['LAST BEND', '55 KM', '03:34', '1490', '3', '+41%', '100%', '61:50', '04:00', '65:50', '60 KM']) {
+      expect(lines).toContain(value)
+    }
+    for (const line of printed) expect(line.length).toBeLessThanOrEqual(32)
+    printed.length = 0
+    key('ArrowRight')
+    updateScenes(stack, 16)
+    scene.render(ctx)
+    expect(printed).toEqual([])
+    expect(playPattern).toHaveBeenCalledOnce()
+  })
+
+  it('runs the clock on the overlay alone and gives the exact same scene back after 3, 2, 1', () => {
+    const stack = createSceneManager()
+    const base = { name: 'drive', update: vi.fn(), render: vi.fn(), onPause: vi.fn(), onResume: vi.fn() }
+    pushScene(stack, base)
+    showDelivery(stack, receipt)
+    updateScenes(stack, 42000)
+    key('Enter')
+    updateScenes(stack, 20)
+    for (const n of [3, 2, 1]) {
+      expect(currentScene(stack)?.name).toBe('countdown')
+      currentScene(stack)!.render(ctx)
+      expect(printed.at(-1)?.trim()).toBe(String(n))
+      updateScenes(stack, 999)
+      expect(base.onResume).not.toHaveBeenCalled()
+      updateScenes(stack, 1)
+    }
+    expect(base.update).not.toHaveBeenCalled()
+    expect(currentScene(stack)).toBe(base)
+    expect(base.onPause).toHaveBeenCalledOnce()
+    expect(base.onResume).toHaveBeenCalledOnce()
+    updateScenes(stack, 16)
+    expect(base.update).toHaveBeenCalledExactlyOnceWith(16)
+  })
+
+  it('mutes the engine once, consumes stray pause/quit and accepts fresh gas held during countdown', () => {
+    const stack = createSceneManager()
+    const ended = vi.fn()
+    const drive = createDriveScene(ended, 42)
+    pushScene(stack, drive)
+    try {
+      showDelivery(stack, receipt)
+      expect(muteEngine).toHaveBeenCalledOnce()
+      key('Escape')
+      key('p')
+      updateScenes(stack, 3000)
+      key('Enter')
+      updateScenes(stack, 10)
+      key('p')
+      key('Escape')
+      key('ArrowUp')
+      updateScenes(stack, 3000)
+      expect(currentScene(stack)).toBe(drive)
+      expect(unmuteEngine).toHaveBeenCalledOnce()
+      expect(consumePause()).toBe(false)
+      expect(isHeld('ArrowUp')).toBe(true)
+      updateScenes(stack, 16)
+      expect(ended).not.toHaveBeenCalled()
+    } finally { drive.onExit?.(null) }
+  })
+})

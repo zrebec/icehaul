@@ -1,6 +1,6 @@
 import {
   C, beep, flashBorder, isHeld, getAudioContext, consumePause,
-  playPattern, drawTextCentered,
+  drawTextCentered,
   createParticleSystem, emitParticles, tickParticles, renderParticles,
   type ParticleSystem, type Scene, type SpectrumColor,
 } from 'zx-kit'
@@ -154,6 +154,7 @@ export function createDriveScene(
   resetCanisters((gameSeed + 2) >>> 0)
 
   let driveState: DriveState = 'waiting'
+  let covered = false
   // Where to go back to when the player answers no to "end this run?".
   let stateBeforeQuit: 'playing' | 'paused' = 'playing'
   // Set by the key listener, acted on in update(), so a scene change never
@@ -191,6 +192,7 @@ export function createDriveScene(
   // Only Enter or S starts the game — not Command, not any random key.
   // While playing, A/D queue a gear shift; ENTER cranks a stalled engine.
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (covered) return
     // Checked first: the quit question has to be answerable in every state.
     if (e.key === QUIT_KEY) {
       if (!e.repeat) quitKeyPressed = true
@@ -268,13 +270,24 @@ export function createDriveScene(
     onRunEnd({ ...snapshot(), reason: 'quit' })
   }
 
-  /** Centre-screen note with its own life, in ms: NEW LOAD, +10s and the like. */
+  /** Short-lived feedback for a pickup or a maneuver. */
   let flashText: string | null = null
   let flashMs = 0
   const flash = (text: string, ms = 2200) => { flashText = text; flashMs = ms }
 
   return {
     name: 'drive',
+
+    onPause() {
+      covered = true
+      muteEngine()
+    },
+
+    onResume() {
+      covered = false
+      clutchHeld = isHeld('Shift')
+      unmuteEngine()
+    },
 
     update(dt) {
       // Blink always ticks (for PRESS ENTER / PAUSED overlay)
@@ -747,21 +760,7 @@ export function createDriveScene(
       if (delivered) {
         fewestCans = Math.min(fewestCans, delivered.canisters)
         onDelivery?.(delivered, snapshot())
-        // The new leg's budget, shown once. Without this the clock only ever
-        // counts down and a veteran cannot read what the route is going to be —
-        // which is half the reason the budget knows the road at all.
-        const budgetS = Math.round(mission.lastBudgetMs / 1000)
-        const bm = Math.floor(budgetS / 60).toString().padStart(2, '0')
-        const bs = (budgetS % 60).toString().padStart(2, '0')
-        flash(`NEW LOAD  ${bm}:${bs}`)
-        if (ctxAudio) {
-          playPattern([
-            { freq: 523, dur: 80 }, { freq: 0, dur: 20 },
-            { freq: 659, dur: 80 }, { freq: 0, dur: 20 },
-            { freq: 784, dur: 120 },
-          ])
-        }
-        flashBorder(C.B_GREEN, 3, 150)
+        return
       }
 
       // Game over
