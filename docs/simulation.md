@@ -5,7 +5,30 @@ Ako sa správa kamión a ako sa stretáva so svetom. Zlúčené z pôvodných
 rozdelená do dvoch súborov: pohon rozhoduje, ako rýchlo do niečoho vojdeš, a
 kolízie rozhodujú, čo sa vtedy stane.
 
-**Stav k 25. augusta 2026** (verzia 0.20.0). Konštanty overené proti kódu.
+**Historický rozbor z 25. augusta 2026** (verzia 0.20.0).
+V Northern Lights sa zmenila spotreba, čas, premávka a správanie návesu.
+Aktuálne hodnoty sú v [manuáli](manual.md). Výsledky jázd sú pri [referenčných trasách](seeds.md).
+
+## Zmeny v Northern Lights
+
+- `trailer.ts` integruje uhol a uhlovú rýchlosť návesu v krokoch do 12,5 ms.
+  Pri korekcii sa rozdiel medzi smerom kabíny a návesu vráti do bočnej
+  rýchlosti. Sila rastie s druhou mocninou rýchlosti a s hmotnosťou.
+  Ubratie plynu zvýši tlmenie. `playerTruck.ts` vyberie po integrácii jednu
+  z deviatich polôh pre každú časť. Kolesá, svetlá aj masky používajú ten istý pár.
+- `braking.ts` prechádza najbližších 720 m odzadu po 4 m. Pre každý úsek
+  odhadne spomalenie cez `applyRoadResistance` pri strednej rýchlosti.
+  Pri výpočte ráta s povrchom, po ktorom sa skutočne brzdí. Na asfaltovom
+  nájazde k ľadu je preto brzdný bod bližšie k zákrute ako pri jazde po ľade.
+- `maneuvers.ts` sleduje identitu vedúceho vozidla až po návrat do pravého
+  pruhu. Smerodajný je aj odstup od auta, za ktoré sa hráč zaraďuje.
+  `traffic.ts` brzdí za hráčom podľa jeho polohy a chráni ho pred nárazom zozadu.
+- `progress.ts` spracuje jeden prejazd až po kolíziách. Palivo sa počíta
+  z prejdenej vzdialenosti aj pri vypnutom motore. Hranica etapy je vždy
+  násobkom 5 000 m. Odmenu a stav nádrže preberie obrazovka odovzdania zo
+  záznamu dokončenej etapy. Počas odpočtu sa podkladová scéna len vykresľuje.
+
+## Pôvodný rozbor
 
 Sesterské dokumenty: [manual](manual.md) pre hráča · [grafika](graphics.md) ·
 [seedy](seeds.md) · [známe problémy](known-issues.md)
