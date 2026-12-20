@@ -1,12 +1,13 @@
 import {
-  C, consumeAnyKey, consumeFlag, consumePause, getCharRow, isHeld, playPattern,
-  popScene, pushScene, replaceScene, resetInput, tickMovement, type Scene, type SceneManager,
+  C, consumeAnyKey, consumeFlag, consumePause, getCharRow, playPattern,
+  popScene, pushScene, replaceScene, type Scene, type SceneManager,
 } from 'zx-kit'
 import { LEG_DISTANCE_M } from '../config.ts'
 import { deliveryCard, POSTCARDS } from '../game/postcards.ts'
 import type { DeliveryReceipt } from '../game/progress.ts'
 import { formatClock } from '../game/runStats.ts'
 import { drawPostcard } from '../render/postcards.ts'
+import { createMenuInput } from './menuInput.ts'
 import { reportLine, reportPanel } from './report.ts'
 
 const REVEAL_MS = 1100
@@ -62,12 +63,12 @@ function countdown(scenes: SceneManager): Scene {
 
 export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): void {
   let elapsed = 0
-  let enterHeld = false
+  const input = createMenuInput()
   let picture = false
   pushScene(scenes, {
     name: 'delivery',
     onEnter() {
-      resetInput()
+      input.open(true)
       playPattern([
         { freq: 523, dur: 80 }, { freq: 0, dur: 20 },
         { freq: 659, dur: 80 }, { freq: 0, dur: 20 },
@@ -77,16 +78,12 @@ export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): vo
     },
     update(dt) {
       elapsed += dt
-      const dir = tickMovement(dt)
-      const enter = isHeld('Enter')
-      const confirm = consumeFlag() || (enter && !enterHeld)
-      enterHeld = enter
-      const key = consumeAnyKey()
+      const { dir, confirm, key } = input.read(dt)
       if (elapsed < REVEAL_MS) return
       if (confirm) replaceScene(scenes, countdown(scenes))
       else if (key && dir) picture = !picture
     },
-    onExit: resetInput,
+    onExit: input.close,
     render(ctx) {
       drawPostcard(ctx, deliveryCard(receipt.index))
       if (elapsed >= REVEAL_MS && !picture) drawReceipt(ctx, receipt)

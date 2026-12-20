@@ -1,17 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { bestRunLine, createIntroScene, INTRO_HINT } from '../intro.ts'
 import { DEFAULT_PREFS, getPrefs, loadPrefs } from '../../game/prefs.ts'
 
-/**
- * The menu reads input only through zx-kit, so the tests drive zx-kit rather than
- * dispatching DOM events. That is the point of the rewrite: there is one input
- * path now, and a test that fakes it proves the scene has no second one.
- */
+// ZX-KIT supplies movement and the action flag. Enter and Escape go
+// through the same browser events as the live menu.
+function openMenu(scene: ReturnType<typeof createIntroScene>) {
+  scene.onEnter?.(null)
+  onTestFinished(() => scene.onExit?.(null))
+}
+function press(key: string, repeat = false): void {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }))
+}
+
 const input = vi.hoisted(() => ({
   direction: null as 'up' | 'down' | 'left' | 'right' | null,
   flag: false,
-  enter: false,
-  escape: false,
 }))
 
 vi.mock('zx-kit', async (importOriginal) => {
@@ -28,7 +31,6 @@ vi.mock('zx-kit', async (importOriginal) => {
       input.flag = false
       return f
     },
-    isHeld: (key: string) => key === 'Escape' ? input.escape : key === 'Enter' && input.enter,
     resetInput: vi.fn(),
   }
 })
@@ -48,8 +50,6 @@ beforeEach(() => {
   localStorage.clear()
   input.direction = null
   input.flag = false
-  input.enter = false
-  input.escape = false
   loadPrefs('')
 })
 
@@ -72,9 +72,11 @@ describe('intro scene — starting', () => {
     const onStart = vi.fn()
     const scene = createIntroScene(onStart)
 
-    input.enter = true
+    openMenu(scene)
+    press('Enter')
     scene.update(16)
-    scene.update(16) // still held
+    press('Enter', true)
+    scene.update(16)
     expect(onStart).toHaveBeenCalledTimes(1)
   })
 
@@ -101,6 +103,7 @@ describe('intro scene — starting', () => {
 
     scene.onEnter?.({ name: 'gameover', update: () => undefined, render: () => undefined })
     expect(resetInput).toHaveBeenCalledOnce()
+    scene.onExit?.(null)
   })
 
   it('leaves input alone at boot, where nothing came before it', async () => {
@@ -108,7 +111,7 @@ describe('intro scene — starting', () => {
     vi.mocked(resetInput).mockClear()
     const scene = createIntroScene(() => undefined)
 
-    scene.onEnter?.(null)
+    openMenu(scene)
     expect(resetInput).not.toHaveBeenCalled()
   })
 })
@@ -163,14 +166,13 @@ describe('intro scene — settings', () => {
   it('keeps preferences untouched while opening and leaving the logbook and controls', () => {
     const start = vi.fn()
     const scene = createIntroScene(start)
+    openMenu(scene)
     for (let i = 0; i < 2; i++) {
       input.direction = 'down'
       scene.update(16)
       input.flag = true
       scene.update(16)
-      input.escape = true
-      scene.update(16)
-      input.escape = false
+      press('Escape')
       scene.update(16)
     }
     expect(getPrefs()).toEqual(DEFAULT_PREFS)

@@ -60,6 +60,21 @@ describe('depot stop', () => {
     scene.render(ctx)
     expect(printed).toEqual([])
     expect(playPattern).toHaveBeenCalledOnce()
+    scene.onExit?.(null)
+  })
+
+  it('consumes an early tap and accepts a fresh Enter even if released between frames', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, receipt)
+    key('Enter')
+    key('Enter', 'keyup')
+    updateScenes(stack, 16)
+    updateScenes(stack, 1200)
+    expect(currentScene(stack)?.name).toBe('delivery')
+    key('Enter')
+    key('Enter', 'keyup')
+    updateScenes(stack, 16)
+    expect(currentScene(stack)?.name).toBe('countdown')
   })
 
   it('balances the displayed bank and budget to the same rounded second as the HUD', () => {
@@ -70,6 +85,7 @@ describe('depot stop', () => {
     expect(printed.join(' ')).toContain('BANK 01:06')
     expect(printed.join(' ')).toContain('NEXT +08:22')
     expect(printed.join(' ')).toContain('TIME 09:28')
+    currentScene(stack)!.onExit?.(null)
   })
 
   it('runs the clock on the overlay alone and gives the exact same scene back after 3, 2, 1', () => {

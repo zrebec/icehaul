@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { initInput, resetInput, createSceneManager, pushScene, replaceScene, updateScenes, currentScene } from 'zx-kit'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { initInput, resetInput, createSceneManager, popScene, pushScene, replaceScene, updateScenes, currentScene } from 'zx-kit'
 import { createIntroScene } from '../intro.ts'
 import { createLoadingScene } from '../loading.ts'
 
@@ -15,6 +15,7 @@ afterEach(() => {
 
 function boot(screenData = false) {
   const scenes = createSceneManager()
+  onTestFinished(() => { popScene(scenes) })
   const start = vi.fn()
   const showMenu = () => replaceScene(scenes, createIntroScene(start))
   pushScene(scenes, createLoadingScene(showMenu, screenData))
@@ -72,6 +73,25 @@ describe('cold boot', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('keeps quick Enter and Escape taps between frames, including a return from LOGBOOK', () => {
+    const { frame, key, scene, start } = boot()
+    key('x')
+    const tap = (key: string) => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      window.dispatchEvent(new KeyboardEvent('keyup', { key }))
+      frame(16)
+    }
+    tap('Enter') // skip
+    expect(scene()).toBe('intro')
+    expect(start).not.toHaveBeenCalled()
+    tap('ArrowDown')
+    tap('Enter') // logbook
+    tap('Escape')
+    tap('ArrowUp')
+    tap('Enter') // START
+    expect(start).toHaveBeenCalledOnce()
   })
 
   it('can enter at the screen block for a short border check and plays its full remainder', () => {

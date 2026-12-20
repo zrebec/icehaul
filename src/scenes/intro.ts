@@ -1,6 +1,6 @@
 import {
-  C, CELL, blinkVisible, consumeAnyKey, consumeFlag, drawBitmapAttrs, drawMenuOptions, drawText,
-  isHeld, parseSCR, resetInput, tickMovement, type Scene,
+  C, CELL, blinkVisible, drawBitmapAttrs, drawMenuOptions, drawText,
+  parseSCR, type Scene,
 } from 'zx-kit'
 import { sideA } from '../audio/tape.ts'
 import {
@@ -11,6 +11,7 @@ import { getPrefs, updatePrefs, VOLUME_STEP } from '../game/prefs.ts'
 import { bestRun, type RunRecord } from '../game/hiscore.ts'
 import { openLogbook } from '../game/logbook.ts'
 import { dailyRoadSeed } from '../game/seed.ts'
+import { createMenuInput } from './menuInput.ts'
 import { createLogbookView } from './logbook.ts'
 import { center, pageHeader, pageFooter } from './menuScreen.ts'
 
@@ -101,32 +102,17 @@ export function createIntroScene(
   let option = 0
   let page: Page = 'TITLE'
   let elapsedMs = 0
-  let enterWasHeld = false
-  let escapeWasHeld = false
+  const input = createMenuInput()
   const bestLine = bestRunLine(bestRun())
   const logbook = createLogbookView(book, seed)
 
   return {
     name: 'intro',
-    onEnter(prev) {
-      if (!prev) return
-      resetInput()
-      // Reset clears the pad's edge history too. Sample once now, so the
-      // button that left the tape or results needs releasing before START.
-      tickMovement(0)
-      consumeFlag()
-      consumeAnyKey()
-    },
+    onEnter(prev) { input.open(prev !== null) },
     update(dt) {
       if (started) return
       elapsedMs += dt
-      const dir = tickMovement(dt)
-      const enter = isHeld('Enter')
-      const escape = isHeld('Escape')
-      const confirm = consumeFlag() || (enter && !enterWasHeld)
-      const back = escape && !escapeWasHeld
-      enterWasHeld = enter
-      escapeWasHeld = escape
+      const { dir, confirm, back } = input.read(dt)
       if (page === 'LOGBOOK') {
         if (logbook.update(dir, confirm, back)) page = 'TITLE'
         return
@@ -158,7 +144,7 @@ export function createIntroScene(
       } else if (confirm) page = 'TITLE'
       else if (dir === 'left' || dir === 'right') page = page === 'CONTROLS' ? 'GUIDE' : 'CONTROLS'
     },
-    onExit: resetInput,
+    onExit: input.close,
     render(ctx) {
       const cursor = {
         gap: 0, paper: C.BLACK, ink: C.WHITE, selectedInk: C.B_YELLOW,
