@@ -42,7 +42,7 @@ import {
   STEER_ACCEL, STEER_DAMP, MAX_LATERAL_V,
   SPEED_STEER_PENALTY,
   OFF_ROAD_DRAG, OFF_ROAD_RETURN,
-  FUEL_BURN_RATE, FUEL_IDLE_THRESHOLD,
+  FUEL_BASE_PER_KM, FUEL_SPEED_PER_KM_KPH, EMPTY_TANK_DECEL_KPH_S,
   SURFACE_DRAG, SURFACE_BRAKE,
   SURFACE_STEER_DAMP_MULT, SURFACE_FUEL_MULT, SURFACE_CURVE_DRIFT_MULT,
   SURFACE_SLIP_PEAK,
@@ -292,7 +292,7 @@ export function tickVehicle(
   }
 
   // ENTER ignition — restart a stalled engine in a sensible gear.
-  if (v.stalled && input.restart) {
+  if (v.stalled && input.restart && v.fuel > 0) {
     v.stalled = false
     v.stallWarnMs = 0
     v.redlineMs = 0
@@ -311,7 +311,7 @@ export function tickVehicle(
   v.targetRpm = Math.min(1, rpmRaw)
 
   // ── Clutch: free-revving, then the bite ──────────────────────────────────
-  if (v.stalled) {
+  if (v.stalled || v.fuel <= 0) {
     v.engineRpm = 0
   } else if (clutchIn) {
     // Disconnected: engine inertia approaches idle or the no-load governor.
@@ -463,7 +463,7 @@ export function tickVehicle(
 
   // Empty tank coast-down (engine dead)
   if (v.fuel <= 0 && v.speed > 0) {
-    v.speed = Math.max(0, v.speed - 8 * dt)
+    v.speed = Math.max(0, v.speed - EMPTY_TANK_DECEL_KPH_S * dt)
   }
 
   // Off-road drag (pixel-perfect severity from offroad.ts)
@@ -529,10 +529,10 @@ export function tickVehicle(
 
   // ── Distance + fuel ────────────────────────────────────────────────────
 
-  v.distance += (v.speed / 3.6) * dt
-
-  if (!v.stalled && v.speed > FUEL_IDLE_THRESHOLD && v.fuel > 0) {
-    const speedFactor = v.speed * (v.speed / MAX_SPEED)
-    v.fuel = Math.max(0, v.fuel - speedFactor * FUEL_BURN_RATE * SURFACE_FUEL_MULT[surface] * dt)
-  }
+  // Bill the distance actually integrated, including a stalled or declutched
+  // coast. The same base cost applies on ice and at walking speed.
+  const metres = (v.speed / 3.6) * dt
+  v.distance += metres
+  const perKm = FUEL_BASE_PER_KM + v.speed * FUEL_SPEED_PER_KM_KPH * SURFACE_FUEL_MULT[surface]
+  v.fuel = Math.max(0, v.fuel - metres / 1000 * perKm)
 }

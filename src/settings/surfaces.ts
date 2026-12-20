@@ -378,22 +378,7 @@ export const SURFACE_CURVE_DRIFT_MULT: Record<Surface, number> = {
   mud: 0.35,
 }
 
-/**
- * Per-surface fuel consumption multiplier.
- * Sand/mud burn more (engine works harder). Ice burns slightly less (low resistance).
- *
- * ── SK ──────────────────────────────────────────────────────────────────────
- * Násobič spotreby. Piesok a blato žerú viac (motor pracuje ťažšie), ľad menej.
- *
- * **Vedz, kde je strop:** spotreba nemôže hrýzť pod ~87 km/h, lebo horenie je
- * kvadratické v rýchlosti, ale *čas* na kilometer je nepriamo úmerný — pri
- * dnešných 39 km/h je palivo daň, nie rozhodnutie. Zdvihnutie týchto čísel to
- * nezmení, len urobí tankovanie častejším.
- *
- * **↓ nižšie:** povrch prestane stáť palivo, kanistre sa stanú zbytočnými.
- * **↑ vyššie:** dlhý úsek povrchu vyprázdni nádrž — sand bol na 1.5 a dva veľké
- * úseky brali 36 % nádrže, čo bolo priveľa na to, aby sa s tým dalo počítať.
- */
+/** Multiplier on the speed-dependent part of fuel use. The base distance cost always applies. */
 export const SURFACE_FUEL_MULT: Record<Surface, number> = {
   asphalt: 1.0,
   snow: 1.2,

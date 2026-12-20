@@ -775,3 +775,56 @@ describe('mass in the lateral tick', () => {
     expect(settleFrom(20)).toBeGreaterThan(settleFrom(10))
   })
 })
+
+describe('fuel is metered by actual distance', () => {
+  it.each([[30, 1.22], [40, 1.26], [60, 1.34], [90, 1.46], [120, 1.58]] as const)(
+    'meters %i km/h on asphalt against the five-kilometre calibration', (speed, expected) => {
+      // Hold speed externally between short integration steps. Top up the
+      // test tank after each tick so it can meter more than 100 percent.
+      const v = freshVehicle({ gear: 5 })
+      let used = 0
+      while (v.distance < 5000) {
+        v.speed = speed
+        tickVehicle(v, { ...noInput, clutch: true }, 'asphalt', 1, 1, 50)
+        used += 1 - v.fuel
+        v.fuel = 1
+      }
+      expect(used * 5000 / v.distance).toBeCloseTo(expected, 3)
+    },
+  )
+
+  it.each([{ stalled: true }, { clutchIn: true }, {}])('even a crawl with %j costs the base rate', state => {
+    const v = freshVehicle({ ...state, speed: 3 })
+    tickVehicle(v, { ...noInput, clutch: !!v.clutchIn }, 'ice', 0.25, 1, 50)
+    expect(v.distance).toBeGreaterThan(0)
+    expect((1 - v.fuel) * 1000 / v.distance).toBeGreaterThanOrEqual(0.22)
+  })
+
+  it('only the speed surcharge changes across surfaces and standing still costs nothing', () => {
+    for (const [surface, multiplier] of [['mud', 1.3], ['ice', 0.9]] as const) {
+      const v = freshVehicle({ speed: 70, gear: 4 })
+      tickVehicle(v, noInput, surface, 1, 1, 50)
+      expect((1 - v.fuel) * 1000 / v.distance).toBeCloseTo(0.22 + 0.0008 * v.speed * multiplier, 7)
+    }
+    const parked = createVehicle()
+    tickVehicle(parked, noInput, 'asphalt', 1, 1, 1000)
+    expect(parked.fuel).toBe(1)
+  })
+
+  it('cannot stretch the last drop to 5 km even with a 120 km/h coast and repeated clutch dumps', () => {
+    // Give the truck the impossible combination of the minimum burn and
+    // maximum speed at exhaustion. Include one full 50 ms integration step.
+    const v = freshVehicle({
+      distance: 4545.46 + 1.67, speed: 120, gear: 5, fuel: 0,
+      clutchIn: true, engineRpm: 1,
+    })
+    for (let i = 0; i < 500; i++) {
+      tickVehicle(v, { ...noInput, throttle: true, restart: true, clutch: i % 2 !== 0 }, 'ice', 0.25, 1, 50)
+    }
+    expect(v.speed).toBe(0)
+    expect(v.distance).toBeLessThan(4800)
+    const stopped = freshVehicle({ fuel: 0, clutchIn: true, engineRpm: 0.9 })
+    tickVehicle(stopped, noInput, 'asphalt', 1, 1, 16)
+    expect(stopped.speed).toBe(0)
+  })
+})

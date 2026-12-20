@@ -564,24 +564,9 @@ export const CLUTCH_LAUNCH_FRACTION = 0.15
  */
 export const CLUTCH_STALL_RPM = LUG_RPM * 0.6
 
-// export const FUEL_BURN_RATE = 0.00012  // original — tight but completable with canisters
-/**
- * ── SK ────────────────────────────────────────────────────────────────────
- * Základná spotreba paliva.
- *
- * **Vedz, kde je strop:** horenie je kvadratické v rýchlosti, ale čas na kilometer
- * je nepriamo úmerný, takže **palivo nemôže hrýzť pod ~87 km/h**. Pri dnešných
- * 39 km/h je to daň, nie rozhodnutie, a zdvihnutie tohto čísla to nezmení — len
- * urobí tankovanie častejším.
- *
- * **↓ nižšie:** palivo prestane existovať.
- * **↑ vyššie:** nádrž na kratšie. Ak má byť palivo rozhodnutím, páka je
- * {@link CANISTER_X_RANGE}, nie toto.
- */
-export const FUEL_BURN_RATE = 0.000110
+/** Fractions of one tank per kilometre. Only the speed term varies by surface. */
+export const FUEL_BASE_PER_KM = 0.22
+export const FUEL_SPEED_PER_KM_KPH = 0.0008
 
-/**
- * ── SK ────────────────────────────────────────────────────────────────────
- * Pod akou rýchlosťou sa spotreba počíta ako voľnobeh.
- */
-export const FUEL_IDLE_THRESHOLD = 5
+/** Coast after running dry. At 120 km/h even an ideal coast covers at most 250 m. */
+export const EMPTY_TANK_DECEL_KPH_S = 8
