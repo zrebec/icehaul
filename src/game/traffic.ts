@@ -16,7 +16,7 @@ import {
   TRAFFIC_PLAN_INTERVAL_MS, TRAFFIC_BRAKE_LAMP_HOLD_MS,
 } from '../config.ts'
 import {
-  chooseTargetKph, followTargetKph, stepSpeed, type Obstacle,
+  chooseTargetKph, followTargetKph, queueSpeedKph, stepSpeed, type Obstacle,
 } from './trafficDriver.ts'
 import type { RoadSampler } from './safespeed.ts'
 import type { LodTier } from '../render/vehicleLod.ts'
@@ -350,6 +350,11 @@ export function stepFleet(
       const leader = same[i + 1]
       if (leader) obstacles.push({ gapM: leader.distM - v.distM, speedKph: leader.speed })
       v.targetKph = chooseTargetKph(road ?? null, v.distM, v.speed, v.cruise, v, obstacles)
+      // Spacing between moving AI vehicles is independent of the reaction
+      // to the player. Keep the existing roadless warm-up and spawn stream.
+      if (road && leader) {
+        v.targetKph = Math.min(v.targetKph, queueSpeedKph(leader.distM - v.distM, leader.speed))
+      }
       if (inLane) {
         const gap = playerDist - v.distM
         const follow = followTargetKph(gap, v.speed, playerSpeed)

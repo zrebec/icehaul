@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getVisibleTraffic, resetTraffic, tickTraffic } from '../traffic.ts'
+import { getVisibleTraffic, resetTraffic, stepFleet, tickTraffic } from '../traffic.ts'
 import { rearApproach } from '../collisionSweep.ts'
 
 function isolateFollower(gap: number) {
@@ -73,5 +73,23 @@ describe('the lane occupied by the player', () => {
     const ids = sequence()
     expect(ids.length).toBeGreaterThan(100)
     expect(sequence()).toEqual(ids)
+  })
+})
+
+describe('room to return between two vehicles', () => {
+  it('settles into a rolling queue with a usable slot, without blaming the player', () => {
+    const follower = isolateFollower(0)
+    const bus = { ...follower, id: -1, type: 'bus' as const, speed: 18, cruise: 18, distM: 1070, caution: 1 }
+    Object.assign(follower, { caution: 1, speed: 45, cruise: 45, forcedBrake: false })
+    const fleet = [follower, bus]
+    const road = { surfaceAt: () => 'asphalt' as const, curvatureAt: () => 0, gripAt: () => 1 }
+    for (let i = 0; i < 1200; i++) stepFleet(fleet, 900, 0.45, 0, 50, road)
+    const slot = bus.distM - follower.distM
+    // Allow a 40 km/h truck two seconds in front and the 18 km/h car
+    // two seconds behind, and enough room for the trailer to settle.
+    expect(slot).toBeGreaterThan(2 * (40 + 18) / 3.6 + 5)
+    expect(slot).toBeLessThan(50)
+    expect(follower.speed).toBeCloseTo(bus.speed, 1)
+    expect(follower.forcedBrake).toBe(false)
   })
 })

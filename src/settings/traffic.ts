@@ -53,11 +53,8 @@ export const TRAFFIC_SPACING_FLOOR_M = 75
  * Vzdialenosť, po ktorej je rozostup na dne. Medzi 0 a týmto číslom klesá
  * lineárne; za ním sa už nič nedeje.
  *
- * 15 km je zvolených proti reálnej dĺžke behu: prvá noha má 5 km a ďalšie
- * 5–8 km, takže tri nohy sú ~16–20 km. Rampa teda pokrýva **celý realistický
- * beh** a dno sa dosiahne až na jeho konci — hustota rastie po celý čas, čo je
- * presne to zadanie. Kratšia rampa by znamenala, že druhá polovica behu je
- * rovnako rušná ako jej koniec.
+ * Prvých 5 km pokrýva celú prvú dodávku. Potom zostáva hustota rovnaká
+ * aj pri prechode cez ďalšie depá.
  *
  * **↓ nižšie:** cesta zhustne skôr a zvyšok behu je plochý.
  * **↑ vyššie:** pomalší rast; nad ~25 km väčšina hráčov dno nikdy neuvidí.
@@ -186,6 +183,21 @@ export const TRAFFIC_FOLLOW_TIME_S = 2.2
  * by prešli.
  */
 export const TRAFFIC_MIN_FOLLOW_GAP_M = 10
+
+/**
+ * Space for a truck to rejoin a rolling queue, in addition to the time gap.
+ * At 18 km/h the target is 41 m. A truck doing 40 needs 22 m clear ahead
+ * and its follower needs 10 m behind for a two-second gap on both sides.
+ *
+ * ── SK ────────────────────────────────────────────────────────────────────
+ * Rezerva medzi autami v kolóne na návrat kamióna po predbiehaní.
+ * Núdzový odstup za hráčom a rozostupy pri zrode ostávajú samostatné.
+ */
+export const TRAFFIC_QUEUE_ROOM_M = 30
+
+/** Closing speed allowed per extra metre of room, in km/h per metre.
+ *  Rýchlosť dobiehania kolóny v km/h na každý voľný meter. */
+export const TRAFFIC_QUEUE_GAIN = 0.6
 
 /**
  * Maximum same-direction AI braking when closing on the player, in km/h/s.
