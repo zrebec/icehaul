@@ -106,9 +106,13 @@ URL settings for glow and outline take precedence over local preferences.
   pictures. The report tells you how far you were from the next depot. Arrows
   show stamps, details and the illustration, then Enter returns to the menu.
 
-## Screenshot
+## Crossing the ice
 
-![Ice Haul screenshot](screenshot.png)
+![Ice Haul at 4.1 km with a yellow brake warning, a vehicle ahead and oncoming headlights](docs/assets/ice-haul-1443866.png)
+
+On [route 1443866](http://localhost:5174/?seed=1443866&tape=0) at 4,107 m, the
+truck is doing 49 km/h in third. The yellow signs give the driver 30 m to bring
+it down to 45 km/h for the bend.
 
 ---
 
