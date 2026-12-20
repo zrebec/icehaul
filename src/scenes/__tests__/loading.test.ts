@@ -13,11 +13,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function boot() {
+function boot(screenData = false) {
   const scenes = createSceneManager()
   const start = vi.fn()
   const showMenu = () => replaceScene(scenes, createIntroScene(start))
-  pushScene(scenes, createLoadingScene(showMenu))
+  pushScene(scenes, createLoadingScene(showMenu, screenData))
   return {
     scene: () => currentScene(scenes)?.name,
     start,
@@ -47,6 +47,16 @@ describe('cold boot', () => {
     expect(start).not.toHaveBeenCalled()
     key('Enter')
     expect(start).toHaveBeenCalledOnce()
+  })
+
+  it('can enter at the screen block for a short border check and plays its full remainder', () => {
+    const { frame, key, scene, start } = boot(true)
+    key('x')
+    frame(35_800)
+    expect(scene()).toBe('loading')
+    frame(300)
+    expect(scene()).toBe('intro')
+    expect(start).not.toHaveBeenCalled()
   })
 
   it('finishes in real time even when updates are clamped and audio is unavailable', () => {

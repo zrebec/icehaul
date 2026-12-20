@@ -10,12 +10,12 @@ import { CANVAS_SCALE, CRT_CURVE_INTENSITY, GAME_WIDTH, GAME_HEIGHT, SCANLINE_AL
 const HOLD_PICTURE_S = 0.8
 
 /** The tape and screen follow the same clock, including after a hidden tab. */
-function playTape() {
+function playTape(offset: number) {
   const audio = getAudioContext()
   const master = getMasterGain()
   if (!audio || !master || audio.state === 'closed') {
     const start = performance.now()
-    return { position: () => (performance.now() - start) / 1000, stop() {} }
+    return { position: () => offset + (performance.now() - start) / 1000, stop() {} }
   }
   const pcm = tapePCM(sideA, audio.sampleRate)
   const buffer = audio.createBuffer(1, pcm.length, audio.sampleRate)
@@ -26,9 +26,9 @@ function playTape() {
   level.gain.value = 0.25 // Strana B WAV peak, before the player's volume
   source.connect(level).connect(master)
   const start = audio.currentTime
-  source.start(start)
+  source.start(start, offset)
   return {
-    position: () => audio.currentTime - start,
+    position: () => offset + (audio.currentTime - start),
     stop() {
       source.stop()
       source.disconnect()
@@ -52,7 +52,7 @@ function pictureLayers() {
 }
 
 /** Only a cold boot creates this scene. The border is outside screen RAM. */
-export function createLoadingScene(showMenu: () => void): Scene {
+export function createLoadingScene(showMenu: () => void, screenData = false): Scene {
   let player: ReturnType<typeof playTape> | undefined
   let layers: ReturnType<typeof pictureLayers> | undefined
   let border: CanvasRenderingContext2D | undefined
@@ -82,7 +82,7 @@ export function createLoadingScene(showMenu: () => void): Scene {
           showMenu()
           return
         }
-        player = playTape()
+        player = playTape(screenData ? sideA.screenStart : 0)
       }
       if (!player) return
       seconds = player.position()

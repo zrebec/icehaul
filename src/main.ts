@@ -153,8 +153,10 @@ function bootGame(): void {
     replaceScene(scenes, drive)
   }
 
-  const skipTape = new URLSearchParams(location.search).get('tape') === '0'
-  pushScene(scenes, skipTape ? createIntroScene(startDrive, gameSeed, logbook) : createLoadingScene(showMenu))
+  const tape = new URLSearchParams(location.search).get('tape')
+  pushScene(scenes, tape === '0'
+    ? createIntroScene(startDrive, gameSeed, logbook)
+    : createLoadingScene(showMenu, tape === 'data'))
 
   let last = performance.now()
   function frame(now: number) {

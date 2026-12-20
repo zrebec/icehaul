@@ -29,6 +29,7 @@ function decodeTape(tap: Uint8Array) {
   const phases: { start: number; phase: Phase }[] = []
   const ends: number[] = []
   const levels: number[] = []
+  let screenStart = 0
   let ticks = 0
   let level = 1
   function pulse(size: number) {
@@ -52,6 +53,7 @@ function decodeTape(tap: Uint8Array) {
     pulse(667)
     pulse(735)
     phases.push({ start: ticks, phase: 'data' })
+    if (index === 3) screenStart = ticks / CLOCK
     for (const [i, byte] of bytes.entries()) {
       for (let bit = 128; bit; bit >>= 1) {
         const half = byte & bit ? 1710 : 855
@@ -65,7 +67,7 @@ function decodeTape(tap: Uint8Array) {
   }
   phases.push({ start: ticks, phase: 'done' })
   return {
-    screen: blocks[3]!.subarray(1, -1), byteEnds, phases, ticks, duration: ticks / CLOCK,
+    screen: blocks[3]!.subarray(1, -1), screenStart, byteEnds, phases, ticks, duration: ticks / CLOCK,
     ends: Uint32Array.from(ends), levels: Int8Array.from(levels),
   }
 }

@@ -78,8 +78,23 @@ try {
   assert.ok(menu.includes(0xffff00), 'skipping must land on the menu')
   console.log('Pilot and skip OK')
 
+  // Test shortcut must land exactly on block four, then skip the same way.
+  const preview = new URL(base)
+  preview.searchParams.set('tape', 'data')
+  await page.goto(preview.href, { waitUntil: 'networkidle0' })
+  await page.keyboard.press('x')
+  await wait(1000)
+  assert.deepEqual(await borderColors(), ['0,0,205', '205,205,0'])
+  const firstRows = await snapshot()
+  assert.deepEqual(new Set(firstRows), new Set([0, 0xcdcdcd]))
+  assert.ok(firstRows.slice(64 * 256).every(c => c === 0))
+  if (process.argv.includes('--save-frames')) await page.screenshot({path: 'clash-first-bytes.png'})
+  await page.keyboard.press('x')
+  await page.waitForSelector('#tape-border', { hidden: true })
+  console.log('Direct SCREEN$ preview and skip OK')
+
   if (!process.argv.includes('--quick')) {
-    await page.reload({ waitUntil: 'networkidle0' })
+    await page.goto(base.href, { waitUntil: 'networkidle0' })
     const start = Date.now()
     const at = async ms => wait(Math.max(0, start + ms - Date.now()))
     await page.keyboard.press('x')
