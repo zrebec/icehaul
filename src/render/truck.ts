@@ -23,9 +23,9 @@ export const TRUCK_BMP_W = PLAYER_TRUCK_W
 export const TRUCK_BMP_H = PLAYER_TRUCK_H
 
 const DISCRETE_STATES: Readonly<Record<-1 | 0 | 1, Readonly<PlayerTruckArticulation>>> = {
-  [-1]: { cabYaw: -1, trailerYaw: -1, cabAngle: -2, trailerAngle: -2 },
+  [-1]: { cabYaw: -1, trailerYaw: -1, cabAngle: -4, trailerAngle: -4 },
   [0]: { cabYaw: 0, trailerYaw: 0, cabAngle: 0, trailerAngle: 0 },
-  [1]: { cabYaw: 1, trailerYaw: 1, cabAngle: 2, trailerAngle: 2 },
+  [1]: { cabYaw: 1, trailerYaw: 1, cabAngle: 4, trailerAngle: 4 },
 }
 
 export const TRUCK_COLLISION_BMP = PLAYER_TRUCK_STRAIGHT_COLLISION

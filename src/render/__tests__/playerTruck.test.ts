@@ -1,5 +1,7 @@
 import { bitmapPixelMask, C, mirrorBitmap, type Bitmap } from 'zx-kit'
 import { describe, expect, it } from 'vitest'
+import { createVehicle, tickVehicle } from '../../game/vehicle.ts'
+import { MAX_LATERAL_V, TRAILER_FULL_YAW_RAD } from '../../config.ts'
 import {
   PLAYER_TRUCK_ANGLES,
   PLAYER_TRUCK_COLLISION_BITMAPS,
@@ -29,7 +31,7 @@ function bit(bitmap: Bitmap, x: number, y: number): boolean {
 }
 
 function state(cabAngle: TruckAngle, trailerAngle: TruckAngle): PlayerTruckArticulation {
-  return { cabYaw: cabAngle / 2, trailerYaw: trailerAngle / 2, cabAngle, trailerAngle }
+  return { cabYaw: cabAngle / 4, trailerYaw: trailerAngle / 4, cabAngle, trailerAngle }
 }
 
 function renderedPixels(articulation: PlayerTruckArticulation, braking: boolean): ReadonlyMap<string, string> {
@@ -56,7 +58,7 @@ describe('player road-train packed sprite data', () => {
   it('uses a 40x64 logical frame and only small Uint8Array bitmaps', () => {
     expect(PLAYER_TRUCK_W).toBe(40)
     expect(PLAYER_TRUCK_H).toBe(64)
-    expect(PLAYER_TRUCK_ANGLES).toEqual([-2, -1, 0, 1, 2])
+    expect(PLAYER_TRUCK_ANGLES).toEqual([-4, -3, -2, -1, 0, 1, 2, 3, 4])
 
     for (const angle of PLAYER_TRUCK_ANGLES) {
       for (const layer of layersOf(PLAYER_TRUCK_POSES.cab[angle])) {
@@ -78,8 +80,8 @@ describe('player road-train packed sprite data', () => {
     }
   })
 
-  it('derives both right-hand component poses by pixel-exact mirroring', () => {
-    for (const [leftAngle, rightAngle] of [[-1, 1], [-2, 2]] as const) {
+  it('derives all right-hand component poses by pixel-exact mirroring', () => {
+    for (const [leftAngle, rightAngle] of [[-1, 1], [-2, 2], [-3, 3], [-4, 4]] as const) {
       for (const [kind, width] of [['cab', 24], ['trailer', 40]] as const) {
         const left = PLAYER_TRUCK_POSES[kind][leftAngle]
         const right = PLAYER_TRUCK_POSES[kind][rightAngle]
@@ -94,28 +96,29 @@ describe('player road-train packed sprite data', () => {
     }
   })
 
-  it('keeps all painted pixels inside the common frame', () => {
-    for (const cabAngle of PLAYER_TRUCK_ANGLES) {
-      for (const trailerAngle of PLAYER_TRUCK_ANGLES) {
-        const pixels = renderedPixels(state(cabAngle, trailerAngle), false)
-        expect(pixels.size).toBeGreaterThan(0)
-        for (const key of pixels.keys()) {
-          const [x, y] = key.split(',').map(Number)
-          expect(x).toBeGreaterThanOrEqual(0)
-          expect(x).toBeLessThan(PLAYER_TRUCK_W)
-          expect(y).toBeGreaterThanOrEqual(0)
-          expect(y).toBeLessThan(PLAYER_TRUCK_H)
+  it('paints exactly the occupied pixels in every collision mask', () => {
+    const poses = new Set<string>()
+    for (const cab of PLAYER_TRUCK_ANGLES) {
+      for (const trailer of PLAYER_TRUCK_ANGLES) {
+        const pose = state(cab, trailer)
+        const pixels = renderedPixels(pose, false)
+        const mask = getPlayerTruckCollisionMask(pose)
+        expect(pixels.size).toBe(mask.totalPixels)
+        for (const [y, row] of mask.rows.entries()) {
+          expect(row.every(x => pixels.has(`${x},${y}`))).toBe(true)
         }
+        if (cab === trailer) poses.add(JSON.stringify([...pixels].sort()))
       }
     }
+    expect(poses.size).toBe(9)
   })
 
   it('reveals the red cab as a side wedge during transient and settled turns', () => {
     const straight = renderedPixels(state(0, 0), true)
-    const enteringLeft = renderedPixels(state(-2, 0), true)
-    const enteringRight = renderedPixels(state(2, 0), true)
-    const settledLeft = renderedPixels(state(-2, -2), true)
-    const settledRight = renderedPixels(state(2, 2), true)
+    const enteringLeft = renderedPixels(state(-4, 0), true)
+    const enteringRight = renderedPixels(state(4, 0), true)
+    const settledLeft = renderedPixels(state(-4, -4), true)
+    const settledRight = renderedPixels(state(4, 4), true)
     const countRed = (pixels: ReadonlyMap<string, string>) =>
       [...pixels.values()].filter((color) => color === C.RED).length
 
@@ -141,38 +144,34 @@ describe('player road-train packed sprite data', () => {
 })
 
 describe('player road-train articulation', () => {
-  it('quantises symmetrically into exactly five angles and clamps input', () => {
-    expect(quantizeTruckAngle(-9)).toBe(-2)
-    expect(quantizeTruckAngle(-0.75)).toBe(-2)
-    expect(quantizeTruckAngle(-0.25)).toBe(-1)
-    expect(quantizeTruckAngle(0)).toBe(0)
-    expect(quantizeTruckAngle(0.25)).toBe(1)
-    expect(quantizeTruckAngle(0.75)).toBe(2)
-    expect(quantizeTruckAngle(9)).toBe(2)
+  it('quantises symmetrically into exactly nine angles, including half-step ties', () => {
+    for (const angle of PLAYER_TRUCK_ANGLES) expect(quantizeTruckAngle(angle / 4)).toBe(angle)
+    expect(quantizeTruckAngle(-9)).toBe(-4)
+    expect(quantizeTruckAngle(-0.125)).toBe(-1)
+    expect(quantizeTruckAngle(0.125)).toBe(1)
+    expect(quantizeTruckAngle(9)).toBe(4)
   })
 
-  it('mutates one state while the cab responds before the trailer', () => {
-    const articulation = createPlayerTruckArticulation()
-    const returned = updatePlayerTruckArticulation(articulation, -1, 50)
-    expect(returned).toBe(articulation)
-    expect(articulation.cabYaw).toBeLessThan(articulation.trailerYaw)
-    expect(articulation.cabAngle).toBe(-1)
-    expect(articulation.trailerAngle).toBe(0)
-
-    for (let i = 0; i < 30; i++) updatePlayerTruckArticulation(articulation, -1, 16)
-    expect(articulation.cabAngle).toBe(-2)
-    expect(articulation.trailerAngle).toBe(-2)
+  it('reads physical trailer yaw independently of the cab, even during countersteer', () => {
+    const pose = createPlayerTruckArticulation()
+    const rig = { vx: -MAX_LATERAL_V, trailerYaw: TRAILER_FULL_YAW_RAD / 2 }
+    expect(updatePlayerTruckArticulation(pose, rig, 50)).toBe(pose)
+    expect(pose.cabAngle).toBe(-2)
+    expect(pose.trailerAngle).toBe(2)
+    for (let i = 0; i < 30; i++) updatePlayerTruckArticulation(pose, rig, 16)
+    expect(pose.cabAngle).toBe(-4)
+    expect(pose.trailerAngle).toBe(2)
   })
 
   it('clamps dt to 50ms and ignores negative dt', () => {
     const a = createPlayerTruckArticulation()
     const b = createPlayerTruckArticulation()
-    updatePlayerTruckArticulation(a, 1, 10_000)
-    updatePlayerTruckArticulation(b, 1, 50)
+    const rig = { vx: 2, trailerYaw: 0.1 }
+    updatePlayerTruckArticulation(a, rig, 10_000)
+    updatePlayerTruckArticulation(b, rig, 50)
     expect(a).toEqual(b)
-
     const before = { ...a }
-    updatePlayerTruckArticulation(a, -1, -100)
+    updatePlayerTruckArticulation(a, { vx: -2, trailerYaw: -0.2 }, -100)
     expect(a).toEqual(before)
   })
 })
@@ -190,13 +189,13 @@ describe('player road-train collision and anchors', () => {
     }
   })
 
-  it('precomputes all 25 compact bitmap and pixel-mask combinations', () => {
-    expect(PLAYER_TRUCK_COLLISION_BITMAPS).toHaveLength(5)
-    expect(PLAYER_TRUCK_COLLISION_MASKS).toHaveLength(5)
-    for (let cab = 0; cab < 5; cab++) {
-      expect(PLAYER_TRUCK_COLLISION_BITMAPS[cab]).toHaveLength(5)
-      expect(PLAYER_TRUCK_COLLISION_MASKS[cab]).toHaveLength(5)
-      for (let trailer = 0; trailer < 5; trailer++) {
+  it('precomputes all 81 compact bitmap and pixel-mask combinations', () => {
+    expect(PLAYER_TRUCK_COLLISION_BITMAPS).toHaveLength(9)
+    expect(PLAYER_TRUCK_COLLISION_MASKS).toHaveLength(9)
+    for (let cab = 0; cab < 9; cab++) {
+      expect(PLAYER_TRUCK_COLLISION_BITMAPS[cab]).toHaveLength(9)
+      expect(PLAYER_TRUCK_COLLISION_MASKS[cab]).toHaveLength(9)
+      for (let trailer = 0; trailer < 9; trailer++) {
         const bitmap = PLAYER_TRUCK_COLLISION_BITMAPS[cab]![trailer]!
         const mask = PLAYER_TRUCK_COLLISION_MASKS[cab]![trailer]!
         expect(bitmap.width).toBe(PLAYER_TRUCK_W)
@@ -233,15 +232,14 @@ describe('player road-train collision and anchors', () => {
         )
 
         const actual = getPlayerTruckCollisionBitmap(state(cabAngle, trailerAngle))
+        const occupied = new Set<string>()
         for (let y = 0; y < PLAYER_TRUCK_H; y++) {
-          for (let x = 0; x < PLAYER_TRUCK_W; x++) {
-            expect(bit(actual, x, y), `${cabAngle}/${trailerAngle} at ${x},${y}`)
-              .toBe(expected.has(`${x},${y}`))
-          }
+          for (let x = 0; x < PLAYER_TRUCK_W; x++) if (bit(actual, x, y)) occupied.add(`${x},${y}`)
         }
+        expect(occupied, `${cabAngle}/${trailerAngle}`).toEqual(expected)
         expect(getPlayerTruckCollisionBitmap(state(cabAngle, trailerAngle))).toBe(actual)
         expect(getPlayerTruckCollisionMask(state(cabAngle, trailerAngle)))
-          .toBe(PLAYER_TRUCK_COLLISION_MASKS[cabAngle + 2]![trailerAngle + 2])
+          .toBe(PLAYER_TRUCK_COLLISION_MASKS[cabAngle + 4]![trailerAngle + 4])
       }
     }
   })
@@ -270,109 +268,55 @@ describe('player road-train collision and anchors', () => {
 
 // ── Articulation driven by lateral velocity ──────────────────────────────────
 
-/**
- * The steering target is now `v.vx / MAX_LATERAL_V`, so these tests speak in the
- * same units the game does. Lateral velocity is undamped while a steering key is
- * held, integrating at `STEER_ACCEL * speedSteerFactor` until it saturates.
- */
-const MAX_LATERAL_V = 2.5
-const STEER_ACCEL = 3.2
-const SPEED_STEER_PENALTY = 0.6
-const MAX_SPEED = 120
-
-/** Holds a steering key at `kmh` and returns the pose after `ms`. */
-function holdSteer(kmh: number, ms: number, stepMs = 1000 / 60) {
-  const state = createPlayerTruckArticulation()
-  const rate = STEER_ACCEL * (1 - (kmh / MAX_SPEED) * SPEED_STEER_PENALTY)
-  let vx = 0
-  for (let t = 0; t < ms; t += stepMs) {
-    vx = Math.min(MAX_LATERAL_V, vx + rate * (stepMs / 1000))
-    updatePlayerTruckArticulation(state, vx / MAX_LATERAL_V, stepMs)
+function holdSteer(kmh: number, ms: number, sign = 1) {
+  const pose = createPlayerTruckArticulation()
+  const rig = createVehicle()
+  const cab = new Set<number>()
+  const trailer = new Set<number>()
+  rig.gear = 5
+  for (let t = 0; t < ms; t += 1000 / 60) {
+    rig.speed = kmh
+    tickVehicle(rig, { steerRight: sign > 0, steerLeft: sign < 0, throttle: true, brake: false },
+      'asphalt', 1, 1, 1000 / 60)
+    updatePlayerTruckArticulation(pose, rig, 1000 / 60)
+    cab.add(pose.cabAngle)
+    trailer.add(pose.trailerAngle)
   }
-  return state
+  return { pose, cab, trailer }
 }
 
-describe('articulation — onset', () => {
-  it('no longer reveals the cab within two frames of the input', () => {
-    // The old key-driven yaw crossed the first threshold in 29 ms; lateral
-    // velocity has barely moved by then.
-    expect(holdSteer(90, 33).cabAngle).toBe(0)
+describe('articulation driven by the vehicle', () => {
+  it('keeps a short tap straight, then reveals intermediate steps before full lock', () => {
+    expect(holdSteer(90, 33).pose.cabAngle).toBe(0)
+    expect(holdSteer(90, 350).pose.cabAngle).toBe(1)
+    expect(holdSteer(90, 700).pose.cabAngle).toBeLessThan(4)
+    expect(holdSteer(90, 1700).pose.cabAngle).toBe(4)
   })
 
-  it('reaches the first pose in a few hundred milliseconds instead', () => {
-    expect(holdSteer(90, 250).cabAngle).toBe(0)
-    expect(holdSteer(90, 500).cabAngle).toBeGreaterThanOrEqual(1)
-  })
-
-  it('reaches full lock only after about a second of steering', () => {
-    expect(holdSteer(90, 700).cabAngle).toBeLessThan(2)
-    expect(holdSteer(90, 1600).cabAngle).toBe(2)
-  })
-
-  it('articulates less at speed, because the steering penalty allows less', () => {
-    // Same time held, different speeds: the fast truck cannot turn as hard.
-    // At 40 km/h lateral velocity has saturated by now; at 120 it is still short
-    // of the second threshold, because the speed penalty halves the steering rate.
-    const slow = holdSteer(40, 1200).cabAngle
-    const fast = holdSteer(120, 1200).cabAngle
-    expect(slow).toBeGreaterThan(fast)
-  })
-})
-
-describe('articulation — the middle poses are actually used', () => {
-  it('rests in every pose on the way to full lock', () => {
-    const seen = new Set<number>()
-    const state = createPlayerTruckArticulation()
-    const rate = STEER_ACCEL * (1 - (90 / MAX_SPEED) * SPEED_STEER_PENALTY)
-    let vx = 0
-    for (let t = 0; t < 2000; t += 1000 / 60) {
-      vx = Math.min(MAX_LATERAL_V, vx + rate / 60)
-      updatePlayerTruckArticulation(state, vx / MAX_LATERAL_V, 1000 / 60)
-      seen.add(state.cabAngle)
+  it('rests in every intermediate pose on both components and both turns', () => {
+    for (const sign of [-1, 1]) {
+      const { cab, trailer } = holdSteer(90, 2200, sign)
+      const steps = [0, sign, 2 * sign, 3 * sign, 4 * sign]
+      expect([...cab]).toEqual(steps)
+      expect([...trailer]).toEqual(steps)
     }
-    // Straight, both intermediate steps, and full lock.
-    expect([...seen].sort()).toEqual([0, 1, 2])
   })
 
-  it('the trailer lags the cab rather than matching it', () => {
-    const state = holdSteer(90, 600)
-    expect(state.trailerAngle).toBeLessThanOrEqual(state.cabAngle)
+  it('articulates less at speed and the cab leads', () => {
+    expect(holdSteer(40, 1000).pose.cabAngle).toBeGreaterThan(holdSteer(120, 1000).pose.cabAngle)
+    const { pose } = holdSteer(90, 700)
+    expect(pose.trailerYaw).toBeLessThan(pose.cabYaw)
   })
 
-  it('shows a slide the player did not steer into', () => {
-    // Curve drift adds lateral velocity with no input at all; the cab reports it.
-    const state = createPlayerTruckArticulation()
-    for (let i = 0; i < 90; i++) updatePlayerTruckArticulation(state, -1.9 / MAX_LATERAL_V, 1000 / 60)
-    expect(state.cabAngle).toBeLessThan(0)
-  })
-})
-
-describe('quantizeTruckAngle — hysteresis', () => {
-  it('matches the raw quantisation when no previous pose is given', () => {
-    expect(quantizeTruckAngle(0)).toBe(0)
-    expect(quantizeTruckAngle(0.3)).toBe(1)
-    expect(quantizeTruckAngle(-0.9)).toBe(-2)
-  })
-
-  it('holds the current pose while the yaw sits on a boundary', () => {
-    // 0.25 is the 0 -> 1 threshold; neither side may win from a hair either way.
-    expect(quantizeTruckAngle(0.26, 0)).toBe(0)
-    expect(quantizeTruckAngle(0.24, 1)).toBe(1)
-  })
-
-  it('changes pose once the yaw is clear of the boundary', () => {
-    expect(quantizeTruckAngle(0.32, 0)).toBe(1)
-    expect(quantizeTruckAngle(0.18, 1)).toBe(0)
-  })
-
-  it('does not flicker when the yaw oscillates across a threshold', () => {
-    let pose = quantizeTruckAngle(0.26, 0)
-    for (const yaw of [0.26, 0.24, 0.27, 0.23, 0.26]) pose = quantizeTruckAngle(yaw, pose)
-    expect(pose).toBe(0)
-  })
-
-  it('still allows a jump of two poses when the yaw really moves', () => {
-    expect(quantizeTruckAngle(1, -2)).toBe(2)
-    expect(quantizeTruckAngle(-1, 2)).toBe(-2)
+  it('holds a pose around each threshold without hiding a real turn', () => {
+    for (let i = -4; i < 4; i++) {
+      const edge = (i + 0.5) / 4
+      expect(quantizeTruckAngle(edge + 0.01, i as TruckAngle)).toBe(i)
+      expect(quantizeTruckAngle(edge - 0.01, (i + 1) as TruckAngle)).toBe(i + 1)
+      expect(quantizeTruckAngle(edge + 0.04, i as TruckAngle)).toBe(i + 1)
+      expect(quantizeTruckAngle(edge - 0.04, (i + 1) as TruckAngle)).toBe(i)
+    }
+    expect(quantizeTruckAngle(1, -4)).toBe(4)
+    expect(quantizeTruckAngle(-1, 4)).toBe(-4)
   })
 })

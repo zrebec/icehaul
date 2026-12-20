@@ -16,7 +16,6 @@ import {
   TRAFFIC_COLLISION_DEPTH_M,
   CRANK_NEEDED_MS, CANISTER_TIME_BONUS_S,
   TRUCK_WEIGHT_T, TRUCK_WEIGHTS_T,
-  MAX_LATERAL_V,
 } from '../config.ts'
 import {
   createVehicle, tickVehicle, massAccelMult,
@@ -383,22 +382,44 @@ export function createDriveScene(
         else { crankMs = 0; lastCrankBeepMs = 0 }
       }
 
-      // The tractor reacts first and the trailer follows. The quantised pose is
-      // shared by drawing, particles and both collision paths this frame.
-      //
-      // Driven by lateral velocity, not by the arrow key. The key says what was
-      // asked for; `v.vx` says what the truck is doing about it — which is what a
-      // cab angle means. It also comes free of charge with everything the physics
-      // already knows: a gentle correction at speed reads as a small angle, a hard
-      // turn at forty as a full one, and a slide on ice shows on the cab because
-      // the truck really is going sideways.
-      const steeringTarget = v.vx / MAX_LATERAL_V
-      updatePlayerTruckArticulation(truckArticulation, steeringTarget, dt)
+      // The previous contact measurement is the starting position for this tick.
+      let offroadReturnDir = 0
+      if (lastOffroad.severity > 0) {
+        offroadReturnDir = lastOffroad.rightOff > lastOffroad.leftOff ? -1 : 1
+      }
+
+      const input: VehicleInput = {
+        throttle: isHeld('ArrowUp'),
+        brake: isHeld('ArrowDown'),
+        steerLeft: isHeld('ArrowLeft'),
+        steerRight: isHeld('ArrowRight'),
+        shiftUp: shiftUpQueued,
+        shiftDown: shiftDownQueued,
+        restart: restartQueued,
+        clutch: clutchHeld,
+      }
+      shiftUpQueued = false
+      shiftDownQueued = false
+      restartQueued = false
+      // Remembered for the render pass: the tail lamps brighten on the brake, and
+      // input belongs to the update tick rather than being polled again below.
+      braking = input.brake
+      const gearBefore = v.gear
+
+      const surface: Surface = getSurfaceAt(v.distance)
+      const grip = getGripAt(v.distance)
+      // Engine pull = surface grip × mass: a heavier truck accelerates slower.
+      const accel = accelFor(surface) * massAccelMult(weightT)
+      const curvature = getCurvatureAt(v.distance)
+      tickVehicle(v, input, surface, grip, accel, dt, curvature,
+        lastOffroad.severity, offroadReturnDir, weightT)
+      // Resolve this frame's geometry after integration so the truck drawn,
+      // both collision masks, the lights and the wheel spray agree.
+      updatePlayerTruckArticulation(truckArticulation, v, dt)
       const truckCollisionMask = getPlayerTruckCollisionMask(truckArticulation)
       const truckRoadMask = getPlayerTruckRoadMask(truckArticulation)
       const truckWheelPositions = getPlayerTruckWheelPositions(truckArticulation)
 
-      // ── Pixel-perfect off-road detection (before physics tick) ──
       const truckScreenX = GAME_WIDTH / 2 + v.x * 50
       const truckOrigin = playerTruckOrigin(truckScreenX, VIEWPORT_BOTTOM - 2, -v.vx * 1.5)
       const truckDrawX = truckOrigin.x
@@ -442,36 +463,6 @@ export function createDriveScene(
         })
       }
 
-      let offroadReturnDir = 0
-      if (lastOffroad.severity > 0) {
-        offroadReturnDir = lastOffroad.rightOff > lastOffroad.leftOff ? -1 : 1
-      }
-
-      const input: VehicleInput = {
-        throttle: isHeld('ArrowUp'),
-        brake: isHeld('ArrowDown'),
-        steerLeft: isHeld('ArrowLeft'),
-        steerRight: isHeld('ArrowRight'),
-        shiftUp: shiftUpQueued,
-        shiftDown: shiftDownQueued,
-        restart: restartQueued,
-        clutch: clutchHeld,
-      }
-      shiftUpQueued = false
-      shiftDownQueued = false
-      restartQueued = false
-      // Remembered for the render pass: the tail lamps brighten on the brake, and
-      // input belongs to the update tick rather than being polled again below.
-      braking = input.brake
-      const gearBefore = v.gear
-
-      const surface: Surface = getSurfaceAt(v.distance)
-      const grip = getGripAt(v.distance)
-      // Engine pull = surface grip × mass: a heavier truck accelerates slower.
-      const accel = accelFor(surface) * massAccelMult(weightT)
-      const curvature = getCurvatureAt(v.distance)
-      tickVehicle(v, input, surface, grip, accel, dt, curvature,
-        lastOffroad.severity, offroadReturnDir, weightT)
       tickParticles(surfaceParticles, dt, 0.00022)
 
       if (engineStarted) updateEngine(v.speed, v.rpm, surface, input.brake, !v.stalled)
