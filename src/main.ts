@@ -21,6 +21,7 @@ import { createLoadingScene } from './scenes/loading.ts'
 import { createIntroScene } from './scenes/intro.ts'
 import { roadSeedFromSearch } from './game/seed.ts'
 import { loadPrefs } from './game/prefs.ts'
+import { openLogbook } from './game/logbook.ts'
 import { recordRun } from './game/hiscore.ts'
 import {
   contourEnabledFromSearch, glowSettingsFromSearch,
@@ -121,6 +122,7 @@ function bootGame(): void {
   initDebugOverlay(debugModeFromSearch(window.location.search))
 
   const scenes = createSceneManager()
+  const logbook = openLogbook()
 
   // One route per local calendar day, overridable with ?seed= so a specific road,
   // traffic stream and canister layout can be replayed for physics A/B tests.
@@ -131,21 +133,23 @@ function bootGame(): void {
   // offered to the hiscore table however it ended, ESC included: a run the
   // player stopped still drove the kilometres it scored.
   function showMenu(): void {
-    replaceScene(scenes, createIntroScene(startDrive))
+    replaceScene(scenes, createIntroScene(startDrive, gameSeed, logbook))
   }
 
   function startDrive(): void {
+    const save = logbook.startRun()
     const drive = createDriveScene((stats) => {
+      save(stats)
       const outcome = recordRun(stats.score, stats.seed)
       // ESC asked to go back to the menu, and the menu shows the best run.
       if (stats.reason === 'quit') showMenu()
       else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu))
-    }, gameSeed)
+    }, gameSeed, (_, stats) => save(stats))
     replaceScene(scenes, drive)
   }
 
   const skipTape = new URLSearchParams(location.search).get('tape') === '0'
-  pushScene(scenes, skipTape ? createIntroScene(startDrive) : createLoadingScene(showMenu))
+  pushScene(scenes, skipTape ? createIntroScene(startDrive, gameSeed, logbook) : createLoadingScene(showMenu))
 
   let last = performance.now()
   function frame(now: number) {

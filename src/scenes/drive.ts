@@ -53,7 +53,7 @@ import {
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
 import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
-import { createProgress, advanceProgress } from '../game/progress.ts'
+import { createProgress, advanceProgress, type DeliveryReceipt } from '../game/progress.ts'
 import { earnedStamps } from '../game/stamps.ts'
 import type { RunStats, RunSummary } from '../game/runStats.ts'
 import {
@@ -120,6 +120,7 @@ export const QUIT_KEY = 'Escape'
 export function createDriveScene(
   onRunEnd: (stats: RunSummary) => void,
   gameSeed: number,
+  onDelivery?: (receipt: DeliveryReceipt, stats: RunStats) => void,
 ): Scene {
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
@@ -745,6 +746,7 @@ export function createDriveScene(
 
       if (delivered) {
         fewestCans = Math.min(fewestCans, delivered.canisters)
+        onDelivery?.(delivered, snapshot())
         // The new leg's budget, shown once. Without this the clock only ever
         // counts down and a veteran cannot read what the route is going to be —
         // which is half the reason the budget knows the road at all.

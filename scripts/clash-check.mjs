@@ -133,6 +133,15 @@ try {
     await tap('Enter')
     const pixels = await check(label)
     assert.ok(pixels.includes('0,255,255'), 'missing ' + label + ' heading')
+    if (label === 'logbook') {
+      let previous = pixels
+      for (const sub of ['stamps', 'album', 'routes', 'scores']) {
+        await tap('ArrowRight')
+        const next = await check(sub)
+        assert.ok(next.some((pixel, i) => pixel !== previous[i]), 'unchanged page ' + sub)
+        previous = next
+      }
+    }
     await tap('Escape')
   }
 } finally {
