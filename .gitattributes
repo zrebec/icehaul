@@ -29,3 +29,6 @@
 *.mp3  binary
 *.wav  binary
 *.ogg  binary
+
+*.scr  binary
+*.tap  binary
