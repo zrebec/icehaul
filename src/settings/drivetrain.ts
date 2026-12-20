@@ -115,6 +115,11 @@ export const STEER_DAMP = 5.0
  */
 export const MAX_LATERAL_V = 2.5
 
+/** Heading shown by the extreme trailer pose (radians). */
+export const TRAILER_FULL_YAW_RAD = 0.30
+/** Lateral acceleration from one full pose of lag at 90 km/h, 20 tonnes. */
+export const TRAILER_PULL = 1.65
+
 /**
  * Aerodynamic drag (km/h/s at MAX_SPEED). Scales with speed².
  * Real 20t truck at 120 km/h: ~0.86 km/h/s. We use 0.5 for heavy feel.

@@ -53,6 +53,8 @@ import {
   type Surface,
 } from '../config.ts'
 
+import { advanceTrailer, type Rig } from './trailer.ts'
+
 export { MAX_SPEED }
 
 /**
@@ -140,10 +142,8 @@ export function massSteerMult(massT: number, referenceMassT = REFERENCE_MASS_T):
   return Math.sqrt(referenceMassT / massT)
 }
 
-export interface Vehicle {
+export interface Vehicle extends Rig {
   x: number
-  vx: number
-  speed: number
   distance: number
   fuel: number
   /** Current engaged gear (1..GEAR_COUNT). */
@@ -205,6 +205,7 @@ export interface VehicleInput {
 export function createVehicle(): Vehicle {
   return {
     x: 0, vx: 0, speed: 0, distance: 0, fuel: 1.0,
+    trailerYaw: 0, trailerYawRate: 0,
     gear: 1, rpm: 0, stalled: false, stallWarnMs: 0, stallWarning: false,
     redlineMs: 0, redlineWarning: false, stallCause: null, shiftBlocked: false,
     clutchIn: false, engineRpm: CLUTCH_IDLE_RPM, targetRpm: 0, lastBite: 0, clutchJolt: false,
@@ -474,7 +475,9 @@ export function tickVehicle(
 
   // ── Lateral forces (slip angle model) ──────────────────────────────────
 
-  // Grip multiplier from slip curve (replaces binary skid threshold)
+  const underPower = input.throttle && !clutchIn && !v.stalled && v.fuel > 0
+  advanceTrailer(v, grip, curvature, massT, underPower, dt)
+
   const slipPeak = SURFACE_SLIP_PEAK[surface]
   const gripMult = slipGripMult(v.vx, slipPeak)
 
