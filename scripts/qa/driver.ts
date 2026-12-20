@@ -1,6 +1,6 @@
 /** Test driver. It can only issue the same keyboard events as a player. */
 import { isHeld } from 'zx-kit'
-import { CLUTCH_MATCH_TOLERANCE, GEARS, GEAR_COUNT, TRAFFIC_VIEW_DISTANCE_M } from '../../src/config.ts'
+import { CLUTCH_MATCH_TOLERANCE, GEARS, GEAR_COUNT, PERSPECTIVE_K, TRAFFIC_VIEW_DISTANCE_M } from '../../src/config.ts'
 import { getVisibleCanisters } from '../../src/game/canisters.ts'
 import { getCurvatureAt, getGripAt, getSurfaceAt, accelFor } from '../../src/game/road.ts'
 import { safeSpeedKph } from '../../src/game/safespeed.ts'
@@ -63,7 +63,7 @@ function aimLeft(v: Readonly<Vehicle>): number {
 }
 
 function aimRight(v: Readonly<Vehicle>, traffic: readonly DrivenVehicle[]): number {
-  const stop = getVisibleCanisters(v.distance, 150)[0]
+  const stop = getVisibleCanisters(v.distance, PERSPECTIVE_K)[0]
   let aim = stop && !stop.risky ? stop.x : 0.45
   for (const other of traffic) {
     if (other.dir !== 'oncoming') continue
@@ -80,6 +80,7 @@ export function createDriver() {
   const oncoming = new Set<number>()
   const buses = new Set<number>()
   const speeds = new Map<number, number>()
+  let passing: number | undefined
   let passFrames = 0
   let checkIn = 0
 
@@ -99,20 +100,19 @@ export function createDriver() {
     return target
   }
 
-  /** Look for an exit before pulling out. Copy only already spawned traffic.
-   * Treat the next unseen opponent as travelling at 90 km/h from the horizon. */
+  /** Look for a single exit before pulling out. Forecast only the cars in
+   * sight. Reassess the gap on the road if an oncoming car appears later. */
   function passingWindow(start: Readonly<Vehicle>, cars: readonly DrivenVehicle[]): number {
     const v = { ...start }
     const group = cars.filter(c => c.distM > v.distance).map(c => ({ ...c }))
     if (group.some(c => c.dir === 'oncoming' && c.distM - v.distance < 7 * (c.speed + v.speed) / 3.6)) return 0
-    const stop = getVisibleCanisters(start.distance, 500).find(c => !c.risky)
-    for (let frame = 1; frame < 360; frame++) {
+    const stop = getVisibleCanisters(start.distance, PERSPECTIVE_K).find(c => !c.risky)
+    for (let frame = 1; frame * STEP_MS <= 11_000; frame++) {
       const surface = getSurfaceAt(v.distance)
       const input = controls(v, aimLeft(v), pace(v.distance))
       tickVehicle(v, input, surface, getGripAt(v.distance), accelFor(surface), STEP_MS, getCurvatureAt(v.distance))
       stepFleet(group, v.distance, v.x, v.speed, STEP_MS, road)
-      const remaining = start.distance + 500 - frame * STEP_MS / 1000 * 25 - v.distance
-      if (remaining < 4.5 * (25 + v.speed / 3.6) || Math.abs(v.x) > 1.2) return 0
+      if (Math.abs(v.x) > 1 || (getGripAt(v.distance) < 0.32 && Math.abs(getCurvatureAt(v.distance)) > 1.2)) return 0
       if (stop && v.distance + v.speed / 3.6 * 3 > stop.distM) return 0
       let passed = false
       let space = true
@@ -124,11 +124,13 @@ export function createDriver() {
           passed = true
           if (-gap < Math.max(7, 2 * other.speed / 3.6 - Math.max(0, v.speed - other.speed) / 3.6)) space = false
         } else {
-          if (gap < 6 && v.x > -0.35) return 0
+          if (gap < 6 && v.x > -0.48) return 0
           if (gap < Math.max(12, 2.1 * v.speed / 3.6) || gap < 12 + Math.max(0, v.speed - other.speed) ** 2 / 28.8) space = false
         }
       }
       if (passed && space) return frame
+      // An entire queue won't fit in one pass. Wait for room between cars.
+      if (passed && group.some(c => c.dir === 'same' && v.distance - c.distM > 14)) return 0
     }
     return 0
   }
@@ -145,16 +147,31 @@ export function createDriver() {
       const target = pace(v.distance)
       if (--checkIn <= 0 && !passFrames && leader && v.x > 0.25 && target > leader.speed + 6
         && leader.distM - v.distance < Math.max(55, 22 + 1.65 * (v.speed - leader.speed))) {
-        checkIn = 28
-        passFrames = passingWindow(v, getVisibleTraffic(v.distance, 500))
+        checkIn = 15
+        passFrames = passingWindow(v, cars)
+        passing = leader.id
       }
+
+      // A new pair of headlights can appear mid-pass. Allow four seconds
+      // to move back, and abort only if we can slow down behind the leader.
+      const needS = passFrames * STEP_MS / 1000 + 4
+      if (passFrames && leader && cars.some(c => c.dir === 'oncoming' && c.distM >= v.distance
+        && c.distM - v.distance < (c.speed + v.speed + 3) / 3.6 * needS)) {
+        const decel = getSurfaceAt(v.distance) === 'ice' ? 4 : 6
+        const safe = 8 + Math.max(0, v.speed - leader.speed) ** 2 / (7.2 * decel)
+        if (leader.distM - v.distance > safe) {
+          passFrames = 0
+          checkIn = 40
+        }
+      }
+
+      // As soon as we're past, match the next car's actual pace. A queue
+      // just outside the original view can have slowed it in the meantime.
+      const outside = passFrames > 0
+      const speed = outside && leader?.id === passing ? target : Math.min(target, followSpeed(v, leader))
       hold('Enter', v.stalled)
-      if (passFrames > 0) {
-        issue(controls(v, aimLeft(v), target))
-        passFrames--
-      } else {
-        issue(controls(v, aimRight(v, cars), Math.min(target, followSpeed(v, leader))))
-      }
+      issue(controls(v, outside ? aimLeft(v) : aimRight(v, cars), speed))
+      if (outside) passFrames--
     },
   }
 }
