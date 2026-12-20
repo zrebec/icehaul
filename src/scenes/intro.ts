@@ -1,5 +1,5 @@
 import {
-  C, CELL, blinkVisible, consumeFlag, drawBitmapAttrs, drawMenuOptions, drawText,
+  C, CELL, blinkVisible, consumeAnyKey, consumeFlag, drawBitmapAttrs, drawMenuOptions, drawText,
   isHeld, parseSCR, resetInput, tickMovement, type Scene,
 } from 'zx-kit'
 import { sideA } from '../audio/tape.ts'
@@ -109,7 +109,13 @@ export function createIntroScene(
   return {
     name: 'intro',
     onEnter(prev) {
-      if (prev) resetInput()
+      if (!prev) return
+      resetInput()
+      // Reset clears the pad's edge history too. Sample once now, so the
+      // button that left the tape or results needs releasing before START.
+      tickMovement(0)
+      consumeFlag()
+      consumeAnyKey()
     },
     update(dt) {
       if (started) return

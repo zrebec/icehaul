@@ -49,6 +49,31 @@ describe('cold boot', () => {
     expect(start).toHaveBeenCalledOnce()
   })
 
+  it('requires a new press after holding gamepad A through the skip', () => {
+    const button = { pressed: false }
+    vi.stubGlobal('navigator', { getGamepads: () => [{ connected: true, axes: [], buttons: [button] }] })
+    try {
+      const { frame, scene, start } = boot()
+      button.pressed = true
+      frame(16)
+      expect(scene()).toBe('loading')
+      button.pressed = false
+      frame(16)
+      button.pressed = true
+      frame(16)
+      expect(scene()).toBe('intro')
+      for (let i = 0; i < 30; i++) frame(16)
+      expect(start).not.toHaveBeenCalled()
+      button.pressed = false
+      frame(16)
+      button.pressed = true
+      frame(16)
+      expect(start).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('can enter at the screen block for a short border check and plays its full remainder', () => {
     const { frame, key, scene, start } = boot(true)
     key('x')
