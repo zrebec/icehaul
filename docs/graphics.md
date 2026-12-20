@@ -7,17 +7,16 @@ Sesterské dokumenty: [simulácia](simulation.md) · [manuál](manual.md)
 
 ---
 
-## Dve linky, nie jedna
+## Sprity a obrazovky
 
-Projekt má **dve nezávislé cesty**, ktorými sa kresba dostane do hry, a je dôležité
-nemiešať ich:
+Projekt spracúva sprity a celé obrazovky oddelene.
 
 | | Sprity | Celé obrazovky |
 |---|---|---|
-| Čo | Vozidlá, stromy, značky | Titulka, neskôr aj pozadie po havárii |
-| Zdroj | kódovo vytvorená presná `.rows.txt` mriežka | zx-art → **`.scr`** |
-| Nástroj | `scripts/author-lod-sprites.py` → oficiálny `zx_sprite.py` | `scripts/screen-import.mjs` |
-| Runtime výstup | validovaný JSON cez `sprites/catalog.ts` | `src/assets/<meno>.ts` (base64) |
+| Čo | Vozidlá, stromy, značky | Titulka, 11 odmien za dodávku a 3 konce jazdy |
+| Zdroj | kódovo vytvorená presná `.rows.txt` mriežka | originálna páska A, obrazovka B a kresby v `scripts/art/plates/` |
+| Nástroj | `scripts/author-lod-sprites.py` → oficiálny `zx_sprite.py` | `scripts/art/postcards.mjs` a `scripts/art/check.py` |
+| Runtime výstup | validovaný JSON cez `sprites/catalog.ts` | `icehaul-a.tap` a `postcards/*.scr` priamo cez Vite |
 | Náhľady | natívny transparentný PNG + jediný 4× nearest-neighbour PNG | PNG iba na kontrolu `.scr` |
 | Záruka palety | **validovaná** uzavretou mapou názvov `C.*` | **konštrukčná** — formát ju nevie porušiť |
 
@@ -29,15 +28,54 @@ poslušne namaľuje.
 **Pravidlo:** PNG smie byť vstupná predloha pre generátor alebo výstupná
 vizualizácia. Nikdy nie asset, ktorý hra dodáva.
 
+## Páska a pohľadnice
+
+`src/audio/tape.ts` číta pôvodnú stranu A so štyrmi blokmi. Začiatok
+a koniec každého impulzu určujú zvuk aj farbu okraja. Obraz pribúda po
+bajtoch v poradí pamäte. Okraj má vlastný raster 352 × 256 so spoločným
+riadkovaním. Na kontrolu otvor `?tape=data` a stlač kláves. Úvodný tón
+a medzery medzi blokmi sa dajú overiť pri štarte bez parametrov.
+
+[Galéria](postcards/README.md) obsahuje natívne náhľady aj presné zväčšenia.
+`last-bend.scr` je pôvodná strana B. Ostatných 13 obrazoviek má každá
+vlastnú kresbu a pevný seed. Každý súbor `.scr` obsahuje 6 144 bajtov
+bitmapy a 768 atribútov. Vite ich vloží do balíka. Hra rozbalí konkrétnu
+obrazovku pri prvom zobrazení a uloží si ju do pamäte.
+
+```bash
+node scripts/art/postcards.mjs --check
+python3 scripts/art/check.py --check
+```
+
+Prvý príkaz prepočíta kresby a porovná bajty. Druhý overí rozmery, FLASH,
+všetky atribúty a zhodu oboch náhľadov po dekódovaní. Vyžaduje Pillow
+a `~/.codex/skills/zx-spectrum-screen/scripts/zx_screen.py`. Pri inej
+inštalácii pridaj `--validator /cesta/k/zx_screen.py`.
+
+Po zmene jednej kresby obnov len jej súbory. Napríklad pri moste stačia
+tieto príkazy.
+
+```bash
+node scripts/art/postcards.mjs the-bridge
+python3 scripts/art/check.py the-bridge
+```
+
+`?postcard=35` otvorí most bez uloženia záznamu. Šípkami doľava a doprava
+prejdeš všetky obrázky. Skontroluj aj verziu s `&scanlines=1`.
+`?truckMatrix=1` ukazuje 81 kombinácií kabíny a návesu, stĺpce patria
+kabíne. Pridaj `&brake=1` na kontrolu brzdových svetiel.
+
 ## Overenie hotového obrazu
 
-Kresba je platná z konštrukcie; **to, čo sa nad ňu nakreslí, nie je**. Text na
+Nad hotovým obrázkom môžu vzniknúť nové chyby. Text na
 súradnici, ktorá nie je násobkom osmičky, alebo ink a paper z rôznych jasových
 bánk vloží do bunky tretiu farbu a typový systém z toho nechytí nič.
 
 ```bash
 npm run dev
-node scripts/clash-check.mjs          # --save-frames ulozi aj PNG
+node scripts/tape-check.mjs        # aj s kontrolou preskočenia
+node scripts/postcard-check.mjs    # všetkých 688 128 pixelov
+node scripts/clash-check.mjs       # --save-frames uloží aj PNG
 ```
 
 Číta hotový snímok späť a kontroluje, že žiadna bunka 8×8 nemá viac než dve farby
