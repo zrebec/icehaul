@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createSceneManager, currentScene, initInput, pushScene, resetInput, updateScenes,
-  consumePause, isHeld, playPattern,
+  consumePause, getCharRow, isHeld, playPattern,
 } from 'zx-kit'
 import { showDelivery } from '../delivery.ts'
 import type { DeliveryReceipt } from '../../game/progress.ts'
@@ -82,8 +82,18 @@ describe('depot stop', () => {
     updateScenes(stack, 20)
     for (const n of [3, 2, 1]) {
       expect(currentScene(stack)?.name).toBe('countdown')
+      const rect = vi.mocked(ctx.fillRect)
+      rect.mockClear()
       currentScene(stack)!.render(ctx)
-      expect(printed.at(-1)?.trim()).toBe(String(n))
+      expect(ctx.scale).not.toHaveBeenCalled()
+      expect(rect.mock.calls[0]).toEqual([104, 48, 48, 16])
+      const digit = Array<number>(8).fill(0)
+      for (const [x, y, w, h] of rect.mock.calls.slice(1)) {
+        expect([w, h]).toEqual([2, 2])
+        const row = (y - 48) / 2
+        digit[row] = digit[row]! | (128 >> ((x - 120) / 2))
+      }
+      expect(digit).toEqual(digit.map((_, row) => getCharRow(48 + n, row)))
       updateScenes(stack, 999)
       expect(base.onResume).not.toHaveBeenCalled()
       updateScenes(stack, 1)

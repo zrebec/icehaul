@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import puppeteer from 'puppeteer'
 
-const url = new URL('/scripts/qa/depot.html', process.env.ICEROADS_URL ?? 'http://localhost:5173/')
+const url = new URL('/scripts/qa/depot.html', process.env.ICEROADS_URL ?? 'http://localhost:5174/')
 const browser = await puppeteer.launch({ headless: true })
 try {
   const page = await browser.newPage()

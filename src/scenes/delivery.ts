@@ -1,5 +1,5 @@
 import {
-  C, consumeAnyKey, consumeFlag, consumePause, drawText, isHeld, playPattern,
+  C, consumeAnyKey, consumeFlag, consumePause, getCharRow, isHeld, playPattern,
   popScene, pushScene, replaceScene, resetInput, tickMovement, type Scene, type SceneManager,
 } from 'zx-kit'
 import { LEG_DISTANCE_M } from '../config.ts'
@@ -45,8 +45,16 @@ function countdown(scenes: SceneManager): Scene {
     render(ctx) {
       const n = Math.ceil(remaining / 1000)
       ctx.save()
-      ctx.scale(2, 2)
-      drawText(ctx, ' ' + n + ' ', 52, 24, C.BLACK, n === 1 ? C.B_GREEN : C.B_YELLOW)
+      // A double-size ROM numeral, still in native game coordinates.
+      ctx.fillStyle = n === 1 ? C.B_GREEN : C.B_YELLOW
+      ctx.fillRect(104, 48, 48, 16)
+      ctx.fillStyle = C.BLACK
+      for (let y = 0; y < 8; y++) {
+        const bits = getCharRow(48 + n, y)
+        for (let x = 0; x < 8; x++) {
+          if (bits & (128 >> x)) ctx.fillRect(120 + x * 2, 48 + y * 2, 2, 2)
+        }
+      }
       ctx.restore()
     },
   }
