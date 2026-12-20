@@ -281,21 +281,16 @@ export const PLAN_START_ALLOWANCE_S = 15
 /**
  * Seconds per kilometre for traffic, which the plan cannot see.
  *
- * Traffic is seeded, but it reacts to the player, so it is not a function of
- * distance the way the road is. A flat allowance is the honest shape. It will
- * need raising when traffic density starts scaling with distance travelled.
+ * The original 6 s/km predated the density ramp. The six live traffic
+ * drives include turns, braking buses and waiting for gaps. The tightest
+ * 15 km needed another 759 s (50.6 s/km) with all three stages counted.
+ * The stage slack continues to shrink, and the bank remains uncapped.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
- * Sekundy na kilometer za dopravu, ktorú plán nevidí.
- *
- * Doprava je zo seedu, ale **reaguje na hráča**, takže nie je funkciou vzdialenosti
- * tak ako cesta. Plochý príspevok je poctivý tvar.
- *
- * **↑ bude ho treba zdvihnúť**, keď hustota začne rásť so vzdialenosťou — a možno
- * už teraz, lebo brzdiaca doprava zdržuje viac než tá, pre ktorú sa toto číslo
- * volilo.
+ * Sekundy na kilometer za premávku vrátane čakania na voľný protismer.
+ * Pri štyroch kanistroch počíta plánovač samostatne s bonusom 24 sekúnd.
  */
-export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 6
+export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 60
 
 /**
  * Seconds added to the clock by one canister, on top of its fuel.
