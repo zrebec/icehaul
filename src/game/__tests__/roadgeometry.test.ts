@@ -102,3 +102,19 @@ describe('computeRoadEdges', () => {
     expect(count).toBe(VIEWPORT_BOTTOM - horizonY - 1)
   })
 })
+
+it('samples only as far up the projection as the tyre mask needs, including out-of-order lookups', async () => {
+  const { checkTruckOffroad } = await import('../offroad.ts')
+  const { TRUCK_BMP_H } = await import('../../render/truck.ts')
+  const samples: number[] = []
+  const edges = computeRoadEdges(100, 0, d => { samples.push(d); return 1.5 })
+  const contact = checkTruckOffroad(108, VIEWPORT_BOTTOM - 2 - TRUCK_BMP_H, edges)
+  expect(contact.totalPixels).toBeGreaterThan(0)
+  expect(contact.severity).toBe(0)
+  expect(samples.length).toBeGreaterThan(0)
+  expect(samples.length).toBeLessThan(20)
+  const before = edges(VIEWPORT_BOTTOM - 4)
+  expect(edges(horizonY + 1)!.centerX).toBeGreaterThan(before!.centerX)
+  expect(edges(VIEWPORT_BOTTOM - 4)).toEqual(before)
+  expect(samples.length).toBe(VIEWPORT_BOTTOM - horizonY - 1)
+})
