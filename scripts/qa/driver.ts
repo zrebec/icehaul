@@ -103,7 +103,7 @@ export function createDriver() {
    * Treat the next unseen opponent as travelling at 90 km/h from the horizon. */
   function passingWindow(start: Readonly<Vehicle>, cars: readonly DrivenVehicle[]): number {
     const v = { ...start }
-    const group = cars.filter(c => c.distM > v.distance && (c.dir === 'oncoming' || c.distM < v.distance + 245)).map(c => ({ ...c }))
+    const group = cars.filter(c => c.distM > v.distance).map(c => ({ ...c }))
     if (group.some(c => c.dir === 'oncoming' && c.distM - v.distance < 7 * (c.speed + v.speed) / 3.6)) return 0
     const stop = getVisibleCanisters(start.distance, 500).find(c => !c.risky)
     for (let frame = 1; frame < 360; frame++) {
@@ -112,14 +112,14 @@ export function createDriver() {
       tickVehicle(v, input, surface, getGripAt(v.distance), accelFor(surface), STEP_MS, getCurvatureAt(v.distance))
       stepFleet(group, v.distance, v.x, v.speed, STEP_MS, road)
       const remaining = start.distance + 500 - frame * STEP_MS / 1000 * 25 - v.distance
-      if (remaining < 2.8 * (25 + v.speed / 3.6) || Math.abs(v.x) > 1.2) return 0
+      if (remaining < 4.5 * (25 + v.speed / 3.6) || Math.abs(v.x) > 1.2) return 0
       if (stop && v.distance + v.speed / 3.6 * 3 > stop.distM) return 0
       let passed = false
       let space = true
       for (const other of group) {
         const gap = other.distM - v.distance
         if (other.dir === 'oncoming') {
-          if (gap < 2.8 * (v.speed + other.speed) / 3.6) return 0
+          if (gap < 4.5 * (v.speed + other.speed) / 3.6) return 0
         } else if (gap <= 0) {
           passed = true
           if (-gap < Math.max(7, 2 * other.speed / 3.6 - Math.max(0, v.speed - other.speed) / 3.6)) space = false
