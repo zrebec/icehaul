@@ -349,30 +349,7 @@ export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 6
  */
 export const CANISTER_TIME_BONUS_S = 10
 
-/**
- * The share of a leg's canisters the budget assumes will be collected.
- *
- * Not 1.0, and that is the design: some canisters sit at the road edge, in a
- * bend or on ice, and a sensible driver leaves those. Budgeting for all of them
- * would make the clock unaffordable for anyone who drives sanely; budgeting for
- * none of them would hand back **+14.3 s per kilometre** at today's spacing —
- * more than the surplus this whole feature exists to remove.
- *
- * So the clock is priced for a driver who takes the easy ones. Taking a hard one
- * buys time; leaving them all costs it.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Aký podiel kanistrov rozpočet predpokladá, že zoberieš.
- *
- * **Nie 1.0, a to je zámer:** niektoré ležia pri krajnici, v zákrute alebo na ľade
- * a rozumný vodič ich nechá. Počítať so všetkými by spravilo hodiny nedostupné pre
- * každého, kto jazdí príčetne; nepočítať so žiadnymi by vrátilo **+14,3 s na
- * kilometer** — viac, než je celý prebytok, kvôli ktorému táto funkcia vznikla.
- *
- * **↓ nižšie:** štedrejšie hodiny, kanistre sú bonus.
- * **↑ vyššie:** prísnejšie — hodiny predpokladajú, že ich zbieraš, a nezbieranie
- * sa stane trestom.
- */
+/** Four opportunities pay 40 s in total. The planner assumes 24 s of that. */
 export const PLAN_EXPECTED_CANISTER_PCT = 0.6
 
 /**
@@ -402,40 +379,9 @@ export const PLAN_PACE_MIN_KMH = 22
  */
 export const PLAN_PACE_MAX_KMH = 80
 
-/**
- * Distance of the first delivery target from start (metres).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Vzdialenosť prvého odovzdania od štartu.
- *
- * **↓ nižšie:** rýchlejší prvý úspech, hra sa skôr rozbehne.
- * **↑ vyššie:** dlhší úvod. Päť kilometrov je číslo, na ktorom stojí celý
- * kalibračný katalóg seedov — zmena tu prepíše, čo znamenajú namerané tempá.
- */
-export const FIRST_TARGET_DIST_M = 5000
-
-/**
- * Range for subsequent leg lengths [min, max] metres beyond the delivery point.
- *
- * Was [15000, 25000] against a flat 8-minute budget, which asked for an average
- * of 113 to 188 km/h — `MAX_SPEED` is 120, so nine of those ten kilometres were
- * unreachable at any skill level and the tenth needed the truck flat out from
- * the first frame. Now the budget scales with the leg (`MISSION_PACE_KMH`), so
- * the range only has to be a length worth driving rather than a length that
- * happens to fit a fixed clock.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Rozsah dĺžky ďalších etáp, [min, max] v metroch.
- *
- * Bolo to [15000, 25000] proti plochému osemminútovému rozpočtu, čo žiadalo priemer
- * 113 až 188 km/h — deväť z desiatich takých etáp bolo nedosiahnuteľných pri
- * akejkoľvek zručnosti.
- *
- * **↓ nižšie:** častejšie odovzdania, viac doplnení paliva a bodov.
- * **↑ vyššie:** dlhé etapy. Rozpočet sa škáluje s dĺžkou, takže dnes je to voľba
- * o *rytme*, nie o tom, či sa to dá stihnúť.
- */
-export const NEXT_TARGET_RANGE: readonly [number, number] = [5000, 8000]
+/** All artwork, supplies and finish lines use the same five-kilometre leg. */
+export const LEG_DISTANCE_M = 5000
+export const CANISTERS_PER_LEG = 4
 
 /**
  * Fuel refill fraction awarded on successful delivery (0–1).
@@ -488,7 +434,7 @@ export const MISSION_PACE_KMH = 37.5
  * {@link MISSION_PACE_KMH}.
  */
 export const DELIVERY_TIME_LIMIT_MS =
-  Math.round(FIRST_TARGET_DIST_M / 1000 / MISSION_PACE_KMH * 3_600_000)
+  Math.round(LEG_DISTANCE_M / 1000 / MISSION_PACE_KMH * 3_600_000)
 
 /**
  * How much of a leg's unused time carries into the next one (0–1).

@@ -54,7 +54,7 @@ import {
 import type { RoadSampler } from '../routeplan.ts'
 import { TRUCK_BMP_W, TRUCK_BMP_H } from '../../render/truck.ts'
 import {
-  FIRST_TARGET_DIST_M, DELIVERY_FUEL_REFILL, CANISTER_TIME_BONUS_S,
+  LEG_DISTANCE_M, DELIVERY_FUEL_REFILL, CANISTER_TIME_BONUS_S,
   SURFACE_FUEL_MULT, GEARS, GEAR_COUNT, CLUTCH_MATCH_TOLERANCE,
   GAME_WIDTH, VIEWPORT_BOTTOM, OFFROAD_CRASH_SEVERITY, OFFROAD_TIMEOUT_S,
   MAX_SPEED, SURFACE_BRAKE, PLAN_SURFACE_VMAX,
@@ -803,7 +803,7 @@ describe('completability — first 5 km (first delivery)', () => {
   it('surface map — first 5 km contains expected non-asphalt sections', () => {
     resetRoad(SEED)
     const surfaces = new Set<string>()
-    for (let d = 0; d < FIRST_TARGET_DIST_M; d += 20) {
+    for (let d = 0; d < LEG_DISTANCE_M; d += 20) {
       surfaces.add(getSurfaceAt(d))
     }
     // Always has asphalt (start stretch)
@@ -813,8 +813,8 @@ describe('completability — first 5 km (first delivery)', () => {
     console.log(`\nSurfaces in first 5km (seed ${SEED}):`, [...surfaces].sort().join(', '))
     // The first leg's demand is no longer a constant — it is read off this
     // seed's road. Printed, because it is now the most interesting number here.
-    const firstLegMs = legBudgetMs(0, FIRST_TARGET_DIST_M, roadFor(SEED), { firstLeg: true })
-    console.log(`Required min avg speed: ${((FIRST_TARGET_DIST_M / 1000) / (firstLegMs / 3600000)).toFixed(1)} km/h`)
+    const firstLegMs = legBudgetMs(0, LEG_DISTANCE_M, roadFor(SEED), { firstLeg: true })
+    console.log(`Required min avg speed: ${((LEG_DISTANCE_M / 1000) / (firstLegMs / 3600000)).toFixed(1)} km/h`)
     expect(nonAsphalt.length).toBeGreaterThanOrEqual(0) // informational
   })
 })
@@ -843,7 +843,7 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
     )
     resetRoad(seed)
     const surfSet = new Set<string>()
-    for (let d = 0; d < FIRST_TARGET_DIST_M; d += 50) surfSet.add(getSurfaceAt(d))
+    for (let d = 0; d < LEG_DISTANCE_M; d += 50) surfSet.add(getSurfaceAt(d))
     return { seed, surfaces: [...surfSet].sort().join('+'), best, allResults }
   })
 
@@ -858,8 +858,8 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
     const tally = { aggressive: 0, moderate: 0, conservative: 0, smart: 0, envelope: 0 }
     for (const { seed, allResults } of sweep) {
       resetRoad(seed)
-      const pace = (FIRST_TARGET_DIST_M / 1000)
-        / (legBudgetMs(0, FIRST_TARGET_DIST_M, roadFor(seed), { firstLeg: true }) / 3_600_000)
+      const pace = (LEG_DISTANCE_M / 1000)
+        / (legBudgetMs(0, LEG_DISTANCE_M, roadFor(seed), { firstLeg: true }) / 3_600_000)
       const cell = (name: string) => {
         const r = allResults.find(x => x.strategy === name)!
         if (r.completed) tally[name as keyof typeof tally]++
