@@ -13,6 +13,12 @@ function isolateFollower(gap: number) {
 }
 
 describe('the lane occupied by the player', () => {
+  it('charges no driver for the unseen traffic warm-up', () => {
+    resetTraffic(1_443_867)
+    const fleet = getVisibleTraffic(0, 1000, 100)
+    expect(fleet.some(v => v.forcedBrake)).toBe(false)
+  })
+
   it('lets a following car continue when the tractor is clearly in the left lane', () => {
     const car = isolateFollower(18)
     tickTraffic(1000, -0.5, 15, 50)

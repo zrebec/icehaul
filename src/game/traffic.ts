@@ -137,6 +137,8 @@ export function resetTraffic(seed: number): void {
   nextId = 0
   _nextSpawnDist = TRAFFIC_START_M - TRAFFIC_WARMUP_M
   warmUpTraffic()
+  // The driver only becomes responsible once the key is turned.
+  for (const v of _vehicles) v.forcedBrake = false
 }
 
 /**
