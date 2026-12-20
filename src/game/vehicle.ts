@@ -256,6 +256,22 @@ function slipGripMult(vx: number, slipPeak: number): number {
   return Math.max(0.05, 1 / (ratio * ratio))
 }
 
+/** Common longitudinal step for the live truck and the look-ahead model.
+ * dt is in seconds. Use the tick's initial speed for fade and drag terms. */
+export function applyRoadResistance(
+  speed: number, surface: Surface, massT: number, braking: boolean, dt: number,
+  initialRatio = speed / MAX_SPEED,
+): number {
+  if (braking) {
+    const bp = SURFACE_BRAKE[surface]
+    speed -= bp.decel * (1 - initialRatio * bp.speedFade) * massBrakeMult(massT) * dt
+  }
+  speed -= ROLLING_RESISTANCE * speed * dt
+  speed -= AERO_DRAG * initialRatio * initialRatio * dt
+  speed -= SURFACE_DRAG[surface] * initialRatio * dt
+  return Math.max(0, speed)
+}
+
 export function tickVehicle(
   v: Vehicle,
   input: VehicleInput,
@@ -429,15 +445,6 @@ export function tickVehicle(
     v.speed = Math.max(gear.to, v.speed - OVERREV_ENGINE_BRAKE * dt)
   }
 
-  // Manual brake — per-surface profile with speed fade and wheel lock. Heavier
-  // loads carry their momentum: massBrakeMult shrinks the deceleration so a 30 t
-  // truck needs a longer stopping distance than a 10 t cab (20 t = unchanged).
-  const bp = SURFACE_BRAKE[surface]
-  if (input.brake) {
-    const speedFade = 1 - speedRatio * bp.speedFade
-    v.speed = Math.max(0, v.speed - bp.decel * speedFade * massBrakeMult(massT) * dt)
-  }
-
   // Engine braking (throttle released, engine compression resists motion).
   // Gone the moment the clutch goes in — that is what "coasting in neutral"
   // means, and it is the hidden cost of holding the pedal down too long: on ice
@@ -446,21 +453,7 @@ export function tickVehicle(
     v.speed = Math.max(0, v.speed - ENGINE_BRAKE * speedRatio * dt)
   }
 
-  // Rolling resistance (linear with speed, all surfaces)
-  if (v.speed > 0) {
-    v.speed = Math.max(0, v.speed - ROLLING_RESISTANCE * v.speed * dt)
-  }
-
-  // Aerodynamic drag (quadratic with speed, all surfaces)
-  if (v.speed > 0) {
-    v.speed = Math.max(0, v.speed - AERO_DRAG * speedRatio * speedRatio * dt)
-  }
-
-  // Surface drag (sand/mud/snow specific, proportional to speed)
-  const surfDrag = SURFACE_DRAG[surface]
-  if (surfDrag > 0 && v.speed > 0) {
-    v.speed = Math.max(0, v.speed - surfDrag * speedRatio * dt)
-  }
+  v.speed = applyRoadResistance(v.speed, surface, massT, input.brake, dt, speedRatio)
 
   // Empty tank coast-down (engine dead)
   if (v.fuel <= 0 && v.speed > 0) {
@@ -482,6 +475,7 @@ export function tickVehicle(
   const gripMult = slipGripMult(v.vx, slipPeak)
 
   // Brake lateral loss — locked wheels reduce steering authority.
+  const bp = SURFACE_BRAKE[surface]
   let brakeLoss = 0
   if (input.brake) {
     brakeLoss = bp.lateralLoss
