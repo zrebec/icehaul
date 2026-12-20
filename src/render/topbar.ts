@@ -1,5 +1,6 @@
 import { C, CELL, drawText, drawTextCentered } from 'zx-kit'
 import { type Surface, CANISTER_PICKUP_RADIUS, COLS, GAME_WIDTH, STATUS_BAR_ROWS, CURVE_WARN_CURVATURE } from '../config.ts'
+import type { BrakeWarning } from '../game/braking.ts'
 import type { Canister } from '../game/canisters.ts'
 import type { CurveAhead, DangerAhead } from '../game/road.ts'
 
@@ -56,12 +57,19 @@ export function fuelGuide(can: Canister, distance: number, x: number) {
   return { text: `${can.risky ? 'F!' : 'F'}${arrow}${metres}m`, aligned }
 }
 
+export function formatBrakeLabel(warning: BrakeWarning): string {
+  const name = SURFACE_WARN_LABEL[warning.surface] || 'CURVE'
+  const metres = Math.max(0, Math.round(warning.distanceM / 10) * 10)
+  return `${name} ${metres}m > ${warning.targetKph}`
+}
+
 export function drawTopBar(
   ctx: CanvasRenderingContext2D,
   state: {
     distance: number
     score: number
     elapsedMs: number
+    brakeWarning?: BrakeWarning | null
     dangerAhead: DangerAhead | null
     curveAhead: CurveAhead | null
     iceAheadBlink: boolean
@@ -90,8 +98,12 @@ export function drawTopBar(
   const ss = (totalSec % 60).toString().padStart(2, '0')
   drawText(ctx, `TIME ${mm}:${ss}`, 0, CELL, C.B_WHITE, C.BLACK)
 
-  // Right side of row 2: danger ahead OR low fuel warning
-  if (state.lowFuel && state.lowFuelBlink) {
+  if (state.brakeWarning) {
+    const urgent = state.brakeWarning.stage === 'brake'
+    drawText(ctx, formatBrakeLabel(state.brakeWarning), 11 * CELL, CELL,
+      urgent ? C.B_WHITE : C.BLACK, urgent ? C.B_RED : C.B_YELLOW)
+    if (state.lowFuel && state.lowFuelBlink) drawText(ctx, 'FUEL', 28 * CELL, CELL, C.B_RED, C.BLACK)
+  } else if (state.lowFuel && state.lowFuelBlink) {
     drawTextCentered(ctx, 'LOW FUEL', CELL, COLS, C.B_RED, C.BLACK)
   } else if (state.dangerAhead && state.iceAheadBlink) {
     const label = formatDangerLabel(state.dangerAhead)

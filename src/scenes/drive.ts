@@ -40,6 +40,8 @@ import {
 } from '../render/sprites/playerTruck.ts'
 import { clearPendingGlow, pendingGlow } from '../render/vehicleGlow.ts'
 import { drawHUD } from '../render/hud.ts'
+import { brakeWarning } from '../game/braking.ts'
+import { drawBrakeSigns } from '../render/brakeSigns.ts'
 import { drawTopBar, fuelGuide } from '../render/topbar.ts'
 import { startEngine, updateEngine, stopEngine, muteEngine, unmuteEngine } from '../audio/engine.ts'
 import { checkCanisterPickup, getVisibleCanisters, resetCanisters } from '../game/canisters.ts'
@@ -782,7 +784,9 @@ export function createDriveScene(
       const fuelCrit = v.fuel < LOW_FUEL_CRITICAL
 
       const visible = getVisibleCanisters(v.distance, PERSPECTIVE_K)
+      const warning = brakeWarning(v.distance, v.speed, weightT, road)
       drawTopBar(ctx, {
+        brakeWarning: warning,
         fuelGuide: visible[0] ? fuelGuide(visible[0], v.distance, v.x) : null,
         distance: v.distance, score: score.points, elapsedMs,
         dangerAhead: isDangerAhead(v.distance),
@@ -803,6 +807,8 @@ export function createDriveScene(
       )
       drawRoadsideObjects(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, roadside,
         (d) => getCurvatureAt(d))
+
+      if (warning) drawBrakeSigns(ctx, warning, v.distance, v.x, getCurvatureAt)
 
       clearPendingGlow()
       const glowSpots = pendingGlow()
