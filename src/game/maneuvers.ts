@@ -13,10 +13,10 @@ export interface ManeuverStats {
 }
 
 type Tractor = Rig & { distance: number; x: number }
-export type RoadUser = Pick<DrivenVehicle, 'id' | 'dir' | 'speed' | 'distM' | 'forcedBrake'>
+export type RoadUser = Pick<DrivenVehicle, 'id' | 'dir' | 'speed' | 'distM' | 'forcedBrake' | 'gone'>
 
 interface Attempt {
-  id: number
+  leader: RoadUser
   phase: 'behind' | 'outside' | 'ahead' | 'return'
   followingFrom: number | null
   stableMs: number
@@ -37,7 +37,7 @@ export function createManeuvers(): ManeuverTracker {
 }
 
 function award(m: ManeuverTracker, score: ScoreState, kind: Maneuver): Maneuver {
-  m.spent.add(m.active!.id)
+  m.spent.add(m.active!.leader.id)
   m.active = null
   m.followingM = 0
   if (kind === 'pass') m.stats.passes++
@@ -67,20 +67,28 @@ export function trackManeuvers(
       if (gap >= -5 && gap < 2 * (mps + other.speed / 3.6)) conflict = true
       continue
     }
-    if (other.id === m.active?.id) tracked = other
+    if (other.id === m.active?.leader.id) tracked = other
     if (gap > 0 && (!nearest || other.distM < nearest.distM)) nearest = other
     const safeGap = Math.max(TRAFFIC_MIN_FOLLOW_GAP_M, 2 * (gap > 0 ? mps : other.speed / 3.6))
     if (Math.abs(gap) < safeGap) mergeClear = false
   }
 
+  // A passed car may retire 100 m behind us before the trailer settles.
+  // Its last position is safely behind the truck. Keep the identity and
+  // final brake state, while evaluating the return against live neighbours.
+  if (!tracked && m.active?.leader.gone &&
+    (m.active.phase === 'ahead' || m.active.phase === 'return')) {
+    tracked = m.active.leader
+  }
   m.followingM = 0
   if (!tracked || (m.active?.phase === 'behind' && nearest !== tracked)) {
     m.active = null
     if (!right || !nearest || m.spent.has(nearest.id) || nearest.forcedBrake) return null
     tracked = nearest
-    m.active = { id: tracked.id, phase: 'behind', followingFrom: null, stableMs: 0 }
+    m.active = { leader: tracked, phase: 'behind', followingFrom: null, stableMs: 0 }
   }
   const attempt = m.active!
+  attempt.leader = tracked
   const gap = tracked.distM - v.distance
   if (tracked.forcedBrake || shoulder || (!right && conflict)) {
     // Declining the detour before a manoeuvre is free. Once committed, an

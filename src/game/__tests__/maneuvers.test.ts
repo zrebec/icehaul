@@ -7,7 +7,7 @@ function scenario() {
   const score = createScore()
   const track = createManeuvers()
   const v = { ...createVehicle(), speed: 36, x: 0.45 }
-  const bus: RoadUser = { id: 21, dir: 'same', speed: 36, distM: 30, forcedBrake: false }
+  const bus: RoadUser = { id: 21, dir: 'same', speed: 36, distM: 30, forcedBrake: false, gone: false }
   const others: RoadUser[] = []
   function tick(gap: number, x = v.x, offroad = false) {
     v.distance += v.speed / 3.6 * 0.05

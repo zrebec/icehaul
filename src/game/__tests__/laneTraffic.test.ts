@@ -118,7 +118,7 @@ describe('merging with a moving follower', () => {
       }
     }
     drive(0.45, 36, 20)
-    return { car, moves, score, gap, drive }
+    return { car, fleet, moves, score, gap, drive }
   }
 
   it('lets the same vehicle get back ahead and pays only for the first safe return', () => {
@@ -137,6 +137,40 @@ describe('merging with a moving follower', () => {
       expect(score.points).toBe(25)
     }
   })
+
+  it.each([164, 170, 174])('finishes a clean pass even when cleanup occurs after %i left-lane ticks', ticks => {
+    const { car, fleet, score, gap, drive } = run()
+    // 90 - 36 km/h opens 0.75 m per tick. The car starts 30 m ahead.
+    // These returns straddle the 100 m cleanup during and before settlement.
+    drive(-0.5, 90, ticks)
+    expect(gap()).toBeCloseTo(30 - ticks * 0.75, 4)
+    drive(0.45, 90, 9)
+    expect(score.points).toBe(0)
+    drive(0.45, 90, 1)
+    expect(car.gone).toBe(true)
+    expect(fleet).toHaveLength(0)
+    expect(score.points).toBe(25)
+    drive(0.45, 90, 40)
+    expect(score.points).toBe(25)
+  })
+
+  it.each(['shoulder', 'oncoming', 'tight', 'forced'] as const)(
+    'still disqualifies an unsafe return after the passed car retires (%s)', reason => {
+      const { car, fleet, score, drive } = run()
+      drive(-0.5, 90, 173)
+      if (reason === 'forced') car.forcedBrake = true
+      drive(-0.5, 90, 1)
+      expect(fleet).toHaveLength(0)
+      if (reason === 'tight' || reason === 'oncoming') {
+        fleet.push({ ...car, id: -1, gone: false, distM: car.distM + 115,
+          dir: reason === 'tight' ? 'same' : 'oncoming' })
+      }
+      drive(reason === 'shoulder' ? -1 : 0, 90, 1)
+      fleet.length = 0
+      drive(0.45, 90, 14)
+      expect(score.points).toBe(0)
+    },
+  )
 
   it('makes a real follower brake on a cut-in and withholds the bonus after the gap recovers', () => {
     const { car, moves, score, gap, drive } = run()
