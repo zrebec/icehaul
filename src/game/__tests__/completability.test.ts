@@ -10,13 +10,12 @@ import { createVehicle, tickVehicle } from '../vehicle.ts'
 import { computeRoadEdges } from '../roadgeometry.ts'
 import { checkTruckOffroad } from '../offroad.ts'
 import { resetCanisters, getVisibleCanisters, checkCanisterPickup } from '../canisters.ts'
-import {
-  addMissionTime, createMission, tickMission, deliverIfArrived, isMissionExpired, legBudgetMs,
-} from '../mission.ts'
+import { isMissionExpired, legBudgetMs } from '../mission.ts'
+import { createProgress, advanceProgress } from '../progress.ts'
 import type { RoadSampler } from '../routeplan.ts'
 import { TRUCK_BMP_W, TRUCK_BMP_H } from '../../render/truck.ts'
 import {
-  LEG_DISTANCE_M, DELIVERY_FUEL_REFILL, CANISTER_TIME_BONUS_S,
+  LEG_DISTANCE_M,
   SURFACE_FUEL_MULT, GEARS, GEAR_COUNT, CLUTCH_MATCH_TOLERANCE,
   GAME_WIDTH, VIEWPORT_BOTTOM, OFFROAD_CRASH_SEVERITY, OFFROAD_TIMEOUT_S,
   MAX_SPEED, SURFACE_BRAKE, PLAN_SURFACE_VMAX,
@@ -389,13 +388,10 @@ function runSim(
   // heuristic and share nothing with the planner, which is what keeps this test
   // from being a tautology. See the strategy table above.
   const road = roadFor(seed)
-  const mission = createMission(seed, road)
+  const progress = createProgress(seed, road)
+  const { mission } = progress
   const legs: LegSummary[] = []
-  let canisters = 0
-  let legStartDist = 0
-  let legStartTime = 0
   let legStartFuel = v.fuel
-  let legCanisters = 0
   // What the mission granted the leg being driven — read from the mission, not
   // re-planned here, so the report shows the first-leg bonus and each later
   // leg's tighter slack exactly as the drive scene would.
@@ -522,44 +518,20 @@ function runSim(
     }
 
     elapsedMs += DT_MS
-    tickMission(mission, DT_MS)
-
-    // Refuelling — the same call drive.ts makes, so a pickup here is a pickup
-    // there. The no-pickup control runs disable this deliberately.
-    if (collectCanisters) {
-      const gained = checkCanisterPickup(v.distance, v.x)
-      if (gained > 0) {
-        v.fuel = Math.min(1, v.fuel + gained)
-        // The clock is priced expecting a share of these; the bot has to be
-        // paid the same way the player is or the budget looks tighter than it is.
-        addMissionTime(mission, CANISTER_TIME_BONUS_S * 1000)
-        canisters++
-        legCanisters++
-      }
-    }
-
-    // Delivery. `mission.legStartDist` becomes the drop-off we just reached, so
-    // the leg that ended is the span from where the last one started.
-    if (deliverIfArrived(mission, v.distance, road)) {
-      const lengthM = mission.legStartDist - legStartDist
+    const pickup = collectCanisters ? checkCanisterPickup(v.distance, v.x) : 0
+    const receipt = advanceProgress(progress, v, road, DT_MS, pickup)
+    if (receipt) {
       legs.push({
-        index: mission.deliveryCount,
-        lengthM: Math.round(lengthM),
-        timeS: Math.round((elapsedMs - legStartTime) / 100) / 10,
+        index: receipt.index, lengthM: LEG_DISTANCE_M,
+        timeS: Math.round(receipt.elapsedMs / 100) / 10,
         budgetS: Math.round(legBudgetGrantedMs / 100) / 10,
-        // What carried over, not what is on the clock now: by this point
-        // deliverIfArrived has already added the next leg's whole budget.
-        timeLeftS: Math.round((mission.timerMs - mission.lastBudgetMs) / 100) / 10,
+        timeLeftS: Math.round(receipt.carriedMs / 100) / 10,
         fuelStart: Math.round(legStartFuel * 1000) / 1000,
-        fuelEnd: Math.round(v.fuel * 1000) / 1000,
-        canisters: legCanisters,
+        fuelEnd: Math.round((receipt.tank - receipt.fuelAdded) * 1000) / 1000,
+        canisters: receipt.canisters,
       })
-      v.fuel = Math.min(1, v.fuel + DELIVERY_FUEL_REFILL)
-      legBudgetGrantedMs = mission.lastBudgetMs
-      legStartDist = mission.legStartDist
-      legStartTime = elapsedMs
-      legStartFuel = v.fuel
-      legCanisters = 0
+      legBudgetGrantedMs = receipt.nextBudgetMs
+      legStartFuel = receipt.tank
     }
 
     if (v.fuel <= 0 && v.speed < 1) {
@@ -575,7 +547,7 @@ function runSim(
         segments,
         deliveries: mission.deliveryCount,
         legs,
-        canisters,
+        canisters: progress.canisters,
         maxOffroadSeverity,
         offroadSurface,
         offroadCrashAtM,
@@ -598,7 +570,7 @@ function runSim(
     segments,
     deliveries: mission.deliveryCount,
     legs,
-    canisters,
+    canisters: progress.canisters,
     maxOffroadSeverity,
     offroadSurface,
     offroadCrashAtM,

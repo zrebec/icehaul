@@ -12,7 +12,6 @@ import {
   EDGE_MARGIN_WARN_PX,
   LOW_FUEL_WARN, LOW_FUEL_CRITICAL,
   LOW_FUEL_BEEP_COOLDOWN_S, LOW_FUEL_CRIT_BEEP_COOLDOWN_S,
-  DELIVERY_FUEL_REFILL, DELIVERY_SCORE,
   OFFROAD_CRASH_SEVERITY, OFFROAD_TIMEOUT_S, CRASH_ANIM_MS,
   TRAFFIC_COLLISION_DEPTH_M,
   CRANK_NEEDED_MS, CANISTER_TIME_BONUS_S,
@@ -49,10 +48,10 @@ import { getRoadsideObjects } from '../game/roadside.ts'
 import { tickTraffic, getVisibleTraffic, resetTraffic } from '../game/traffic.ts'
 import { computeRoadEdges } from '../game/roadgeometry.ts'
 import {
-  addMissionTime, createMission, tickMission, deliverIfArrived, isMissionExpired, remainingM,
+  isMissionExpired, remainingM,
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
-import { createScore, accrueScore, addScoreBonus } from '../game/score.ts'
+import { createProgress, advanceProgress } from '../game/progress.ts'
 import type { RunSummary } from '../game/runStats.ts'
 import {
   aabbOverlap, checkTruckOffroad, checkTruckTrafficCollision, pixelMaskBounds, rasterBounds,
@@ -122,7 +121,6 @@ export function createDriveScene(
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
   let elapsedMs = 0
-  const score = createScore()
   let blinkPhase = true
   let blinkAccum = 0
   let engineStarted = false
@@ -174,8 +172,6 @@ export function createDriveScene(
   let lastBuzzS = -1
   let gearBlockFlashMs = 0
   let braking = false
-  /** Canisters picked up this run — a game-over statistic, not a game rule. */
-  let canistersCollected = 0
   // Debug: W cycles gross weight (10/20/30 t) so the mass→accel effect is feelable
   // before the cargo system exists. 20 t = default = today's tuned feel.
   let weightT: number = TRUCK_WEIGHT_T
@@ -243,13 +239,14 @@ export function createDriveScene(
     gripAt: (d) => getGripAt(d),
     curvatureAt: (d) => getCurvatureAt(d),
   }
-  const mission = createMission(gameSeed, road)
+  const progress = createProgress(gameSeed, road)
+  const { mission, score } = progress
 
   /** What the run was worth so far — the same numbers however it ends. */
   const summarize = (reason: RunSummary['reason']): RunSummary => ({
     distance: v.distance,
     elapsedMs,
-    canisters: canistersCollected,
+    canisters: progress.canisters,
     score: score.points,
     reason,
     seed: gameSeed,
@@ -706,8 +703,8 @@ export function createDriveScene(
       }
       wasOffRoad = isOffRoad
 
-      // Instant crash at high severity
-      if (lastOffroad.severity >= OFFROAD_CRASH_SEVERITY) {
+      // A crash on the depot line must never also grant a new load.
+      if (lastOffroad.severity >= OFFROAD_CRASH_SEVERITY || offroadAccumS > OFFROAD_TIMEOUT_S) {
         startCrash('offroad')
         return
       }
@@ -730,29 +727,14 @@ export function createDriveScene(
 
       // Canister pickup
       const fuelGained = checkCanisterPickup(v.distance, v.x)
+      const delivered = advanceProgress(progress, v, road, dt, fuelGained)
       if (fuelGained > 0) {
-        canistersCollected++
-        v.fuel = Math.min(1, v.fuel + fuelGained)
-        // Canisters pay in seconds as well as in fuel. The budget already
-        // expects a share of them to be taken (PLAN_EXPECTED_CANISTER_PCT), so
-        // this is not free time — it is time the plan has already spent.
-        addMissionTime(mission, CANISTER_TIME_BONUS_S * 1000)
-        flash(`+${CANISTER_TIME_BONUS_S}s`, 900)
+        flash(`+FUEL  +${CANISTER_TIME_BONUS_S}s`, 900)
         if (ctxAudio) beep(880, 40, ctxAudio.currentTime)
         flashBorder(C.B_YELLOW, 1, 100)
       }
 
-      // The road pays by the block covered, weighted by what it asked of you.
-      accrueScore(score, v.distance, getSurfaceAt)
-
-      // Mission timer
-      tickMission(mission, dt)
-
-      // Delivery — the clock, the next target and the carry-over all live in
-      // game/mission.ts, so the completability bot walks the same rules.
-      if (deliverIfArrived(mission, v.distance, road)) {
-        addScoreBonus(score, DELIVERY_SCORE)
-        v.fuel = Math.min(1, v.fuel + DELIVERY_FUEL_REFILL)
+      if (delivered) {
         // The new leg's budget, shown once. Without this the clock only ever
         // counts down and a veteran cannot read what the route is going to be —
         // which is half the reason the budget knows the road at all.
@@ -772,7 +754,6 @@ export function createDriveScene(
 
       // Game over
       if (v.fuel <= 0 && v.speed < 1) triggerGameOver('fuel')
-      else if (offroadAccumS > OFFROAD_TIMEOUT_S) startCrash('offroad')
       else if (isMissionExpired(mission)) triggerGameOver('timeout')
 
       function startCrash(reason: 'offroad' | 'crash') {
