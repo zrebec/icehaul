@@ -45,6 +45,7 @@ describe('game over — the best-run line', () => {
 
 describe('game over — leaving the screen', () => {
   const STATS: RunSummary = {
+    deliveries: 1, maneuvers: { follows: 1, passes: 0, best: 'follow' },
     distance: 5200, elapsedMs: 480_000, canisters: 3, score: 1500, reason: 'fuel', seed: 42,
   }
   const OUTCOME = { newBest: true, rank: 1, best: BEST }

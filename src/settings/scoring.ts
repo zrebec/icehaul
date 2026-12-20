@@ -53,3 +53,9 @@ export const SURFACE_SCORE_MULT: Record<Surface, number> = {
   sand: 1.3,
   mud: 1.1,
 }
+
+/** One award per traffic identity. */
+export const FOLLOW_BONUS = 20
+export const PASS_BONUS = 25
+export const FOLLOW_DISTANCE_M = 200
+export const FOLLOW_MATCH_KPH = 5

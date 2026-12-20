@@ -13,7 +13,7 @@ import {
   LOW_FUEL_WARN, LOW_FUEL_CRITICAL,
   LOW_FUEL_BEEP_COOLDOWN_S, LOW_FUEL_CRIT_BEEP_COOLDOWN_S,
   OFFROAD_CRASH_SEVERITY, OFFROAD_TIMEOUT_S, CRASH_ANIM_MS,
-  TRAFFIC_COLLISION_DEPTH_M,
+  TRAFFIC_COLLISION_DEPTH_M, FOLLOW_BONUS, PASS_BONUS,
   CRANK_NEEDED_MS, CANISTER_TIME_BONUS_S,
   TRUCK_WEIGHT_T, TRUCK_WEIGHTS_T,
 } from '../config.ts'
@@ -52,6 +52,7 @@ import {
   isMissionExpired, remainingM,
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
+import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
 import { createProgress, advanceProgress } from '../game/progress.ts'
 import type { RunSummary } from '../game/runStats.ts'
 import {
@@ -240,6 +241,7 @@ export function createDriveScene(
     gripAt: (d) => getGripAt(d),
     curvatureAt: (d) => getCurvatureAt(d),
   }
+  const maneuvers = createManeuvers()
   const progress = createProgress(gameSeed, road)
   const { mission, score } = progress
 
@@ -248,6 +250,8 @@ export function createDriveScene(
     distance: v.distance,
     elapsedMs,
     canisters: progress.canisters,
+    deliveries: mission.deliveryCount,
+    maneuvers: { ...maneuvers.stats },
     score: score.points,
     reason,
     seed: gameSeed,
@@ -516,7 +520,6 @@ export function createDriveScene(
       // Traffic — move vehicles, then visual screen-space collision.
       tickTraffic(v.distance, v.x, v.speed, dt, road)
 
-
       // Counted every frame the overlay is on collision: how many vehicles a
       // boxed collision would have called a crash, against how many the real one
       // does. The gap between them is the whole reason the pixel test exists.
@@ -612,7 +615,7 @@ export function createDriveScene(
         off: lastOffroad.severity.toFixed(2),
         // Pose against yaw, because they are the pair that explains the one
         // complaint a frame-time graph cannot: the yaw moves every frame and the
-        // pose is one of five, so a turn is smooth in the model and stepped on
+        // pose is one of nine, so a turn is smooth in the model and stepped on
         // the glass. Seeing both numbers at once is the whole point.
         cab: `${state(truckArticulation.cabAngle)} ${truckArticulation.cabYaw.toFixed(2)}`,
         trl: `${state(truckArticulation.trailerAngle)} ${truckArticulation.trailerYaw.toFixed(2)}`,
@@ -719,6 +722,13 @@ export function createDriveScene(
         }
       }
 
+      const award = trackManeuvers(maneuvers, score, v,
+        getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M, 100), isOffRoad, dt)
+      if (award) {
+        flash(award === 'pass' ? `CLEAN PASS +${PASS_BONUS}` : `STEADY HAND +${FOLLOW_BONUS}`, 1400)
+        if (ctxAudio) beep(660, 75, ctxAudio.currentTime)
+      }
+
       // Canister pickup
       const fuelGained = checkCanisterPickup(v.distance, v.x)
       const delivered = advanceProgress(progress, v, road, dt, fuelGained)
@@ -788,6 +798,7 @@ export function createDriveScene(
       const warning = brakeWarning(v.distance, v.speed, weightT, road)
       drawTopBar(ctx, {
         brakeWarning: warning,
+        followingM: maneuvers.followingM,
         fuelGuide: visible[0] ? fuelGuide(visible[0], v.distance, v.x) : null,
         distance: v.distance, score: score.points, elapsedMs,
         dangerAhead: isDangerAhead(v.distance),

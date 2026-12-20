@@ -13,6 +13,8 @@
  * counting past an hour.
  */
 
+import type { ManeuverStats } from './maneuvers.ts'
+
 /** Everything the game-over screen is given. One shape, declared once. */
 export interface RunSummary {
   /** Metres actually driven. */
@@ -22,6 +24,8 @@ export interface RunSummary {
   elapsedMs: number
   /** Fuel canisters picked up across the whole run. */
   canisters: number
+  deliveries: number
+  maneuvers: ManeuverStats
   score: number
   /** How the run ended. `'quit'` is the player ending it with ESC. */
   reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'

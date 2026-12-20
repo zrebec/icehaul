@@ -73,6 +73,7 @@ export function drawTopBar(
     dangerAhead: DangerAhead | null
     curveAhead: CurveAhead | null
     iceAheadBlink: boolean
+    followingM?: number
     fuelGuide?: ReturnType<typeof fuelGuide> | null
     lowFuel?: boolean
     lowFuelBlink?: boolean
@@ -91,6 +92,8 @@ export function drawTopBar(
   const guide = state.fuelGuide
   if (guide && scoreStr.length <= 7 && 13 + guide.text.length <= COLS - distStr.length) {
     drawText(ctx, guide.text, 13 * CELL, 0, guide.aligned ? C.B_GREEN : C.B_YELLOW, C.BLACK)
+  } else if (state.followingM && scoreStr.length <= 7 && distStr.length <= 12) {
+    drawText(ctx, `FOL${Math.floor(state.followingM)}m`, 13 * CELL, 0, C.B_CYAN, C.BLACK)
   }
 
   const totalSec = Math.floor(state.elapsedMs / 1000)
