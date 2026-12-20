@@ -1,11 +1,11 @@
-import {
-  C,
-  drawTextCentered,
-  consumeAnyKey,
-  type Scene,
-  resetInput,
-} from 'zx-kit'
-import { COLS, GAME_HEIGHT, GAME_WIDTH } from '../config.ts'
+import { C, consumeAnyKey, resetInput, tickMovement, type Scene } from 'zx-kit'
+import { FOLLOW_BONUS, LEG_DISTANCE_M, PASS_BONUS } from '../config.ts'
+import { STAMPS } from '../game/stamps.ts'
+import { endingCard, POSTCARDS } from '../game/postcards.ts'
+import type { RouteRecord } from '../game/logbook.ts'
+import { drawPostcard } from '../render/postcards.ts'
+import { center } from './menuScreen.ts'
+import { reportLine, reportPanel } from './report.ts'
 import { averageSpeedKph, formatClock, type RunSummary } from '../game/runStats.ts'
 import { formatSeedRoute } from '../game/seed.ts'
 import type { RecordOutcome } from '../game/hiscore.ts'
@@ -20,83 +20,85 @@ export function bestLine(outcome: RecordOutcome): string | null {
   return `BEST: ${outcome.best.score}  SEED ${outcome.best.seed}`
 }
 
-/**
- * The results screen.
- *
- * `resetInput()` on the way in is not tidiness: `pendingAnyKey` is set by every
- * keydown and nothing else in the game ever consumes it, so the flag left over
- * from the last gear change would dismiss this screen the instant the guard
- * below expires — which is exactly what it used to do.
- *
- * @param onContinue - Called once, by the first key after the guard. It used to
- *   reload the page, which was the only way to start a second run.
- */
+
+const PAGES = ['RESULT', 'STAMPS', 'DETAILS', 'PICTURE'] as const
+const GUARD_MS = 1500
+
+/** A whole metre short must remain visible even when the HUD rounds up to 5 km. */
+function result(ctx: CanvasRenderingContext2D, run: RunSummary, record: RouteRecord): void {
+  const next = (run.deliveries + 1) * LEG_DISTANCE_M
+  const gap = Math.max(0, next - Math.floor(run.distance))
+  const loads = run.deliveries === 1 ? '1 LOAD' : run.deliveries + ' LOADS'
+  const move = run.maneuvers.best
+  const award = move === 'pass' ? 'CLEAN PASS +' + PASS_BONUS
+    : move === 'follow' ? 'STEADY HAND +' + FOLLOW_BONUS : '---'
+  reportLine(ctx, 18, loads, `${gap} M TO ${next / 1000} KM`, C.B_YELLOW)
+  reportLine(ctx, 19, 'SCORE ' + run.score, (record.newBest ? 'NEW BEST ' : 'ROUTE BEST ') + record.best, C.B_WHITE)
+  reportLine(ctx, 20, 'BEST MOVE', award, C.B_GREEN)
+  reportLine(ctx, 21, 'STAMPS ' + run.stamps.length, formatClock(run.elapsedMs), C.WHITE)
+  reportLine(ctx, 23, '< > STAMPS', 'ENTER MENU', C.B_CYAN)
+}
+
+function stamps(ctx: CanvasRenderingContext2D, run: RunSummary): void {
+  center(ctx, 'STAMPS THIS RUN', 18, C.B_YELLOW)
+  if (!run.stamps.length) center(ctx, 'NO STAMPS YET', 20, C.WHITE)
+  for (let i = 0; i < run.stamps.length; i += 2) {
+    const next = run.stamps[i + 1]
+    reportLine(ctx, 19 + i / 2, STAMPS[run.stamps[i]!].title, next ? STAMPS[next].title : '', C.B_GREEN)
+  }
+  reportLine(ctx, 23, '< > DETAILS', 'ENTER MENU', C.B_CYAN)
+}
+
+function details(ctx: CanvasRenderingContext2D, run: RunSummary, outcome: RecordOutcome): void {
+  const best = bestLine(outcome)
+  if (best) center(ctx, best, 18, C.B_YELLOW)
+  reportLine(ctx, 19, formatSeedRoute(run.seed), 'SEED ' + run.seed, C.B_WHITE)
+  reportLine(ctx, 20, 'CANS ' + run.canisters, 'AVG ' + averageSpeedKph(run.distance, run.elapsedMs) + ' KM/H', C.WHITE)
+  reportLine(ctx, 21, 'PASSES ' + run.maneuvers.passes, 'FOLLOWS ' + run.maneuvers.follows, C.B_GREEN)
+  reportLine(ctx, 23, '< > PICTURE', 'ENTER MENU', C.B_CYAN)
+}
+
+/** The driving key that caused a crash cannot dismiss the picture. Drain
+ * pending keys during the guard, then reserve the arrows for the report. */
 export function createGameOverScene(
   stats: RunSummary,
   outcome: RecordOutcome,
   onContinue: () => void,
+  route: RouteRecord = { best: stats.score, newBest: false },
 ): Scene {
   resetInput()
-  let ready = false
-  let readyTimer = 0
+  const card = endingCard(stats.reason)
+  const title = stats.reason === 'crash' ? 'COLLISION' : card ? POSTCARDS[card].title : 'RUN ENDED'
+  const distance = (Math.floor(stats.distance) / 1000).toFixed(3) + ' KM'
+  let elapsed = 0
+  let page = 0
   let continued = false
 
   return {
     name: 'gameover',
-
     update(dt) {
-      readyTimer += dt
-      if (readyTimer > 1500) ready = true
-      if (ready && !continued && consumeAnyKey()) {
-        continued = true
-        onContinue()
+      elapsed += dt
+      const dir = tickMovement(dt)
+      const key = consumeAnyKey()
+      if (continued || elapsed < GUARD_MS || !key) return
+      if (dir) {
+        const step = dir === 'left' || dir === 'up' ? -1 : 1
+        page = (page + step + PAGES.length) % PAGES.length
+        return
       }
+      continued = true
+      onContinue()
     },
-
+    onExit: resetInput,
     render(ctx) {
-      ctx.fillStyle = C.BLACK
-      ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT)
-
-      drawTextCentered(ctx, 'GAME OVER', 32, COLS, C.B_RED)
-
-      const reasonText = stats.reason === 'fuel' ? 'OUT OF FUEL'
-        : stats.reason === 'timeout' ? 'TIME IS UP'
-          : stats.reason === 'crash' ? 'COLLISION'
-            : stats.reason === 'quit' ? 'RUN ENDED' : 'LOST CONTROL'
-      drawTextCentered(ctx, reasonText, 52, COLS, C.B_YELLOW)
-
-      // The run was already offered to the table before this screen was built
-      // (`main.ts`), so the screen only reports what happened.
-      const best = bestLine(outcome)
-      if (best) drawTextCentered(ctx, best, 64, COLS, outcome.newBest ? C.B_GREEN : C.YELLOW)
-
-      // Five lines on a 12 px pitch, so the block reads as one table rather than
-      // as a list of unrelated facts. Distance and time say what happened;
-      // average speed and canisters are the two that say how it went.
-      const distKm = (stats.distance / 1000).toFixed(1)
-      drawTextCentered(ctx, `DISTANCE: ${distKm} km`, 80, COLS, C.B_WHITE)
-      drawTextCentered(ctx, `TOTAL TIME: ${formatClock(stats.elapsedMs)}`, 92, COLS, C.B_WHITE)
-
-      const avg = averageSpeedKph(stats.distance, stats.elapsedMs)
-      drawTextCentered(ctx, `AVG SPEED: ${avg} km/h`, 104, COLS, C.B_WHITE)
-      drawTextCentered(ctx, `CANISTERS: ${stats.canisters}`, 116, COLS, C.B_WHITE)
-
-      // Always shown, unlike before: a zero after a crash at 200 m is a fact
-      // about the run, and a line that comes and goes moves everything under it.
-      drawTextCentered(ctx, `SCORE: ${stats.score}`, 128, COLS, C.B_YELLOW)
-
-      // Which road this was, set apart from how it went by a wider gap. Both
-      // halves earn their place: the date is what a player repeats to someone
-      // else, the number is what they type into `?seed=`. Only one of them is
-      // memorable and only one of them is actionable.
-      //
-      // Not left to the URL, which may be absent and will not exist at all if
-      // this becomes an app. A run has to be able to name itself.
-      drawTextCentered(ctx, `ROUTE: ${formatSeedRoute(stats.seed)}`, 148, COLS, C.CYAN)
-      drawTextCentered(ctx, `SEED: ${stats.seed}`, 160, COLS, C.CYAN)
-
-      if (ready) {
-        drawTextCentered(ctx, 'PRESS ANY KEY', 176, COLS, C.B_CYAN)
+      if (card) drawPostcard(ctx, card)
+      const current = PAGES[page]
+      if (elapsed < GUARD_MS || current === 'PICTURE') return
+      reportPanel(ctx, title, distance, C.B_RED)
+      switch (current) {
+        case 'RESULT': result(ctx, stats, route); break
+        case 'STAMPS': stamps(ctx, stats); break
+        case 'DETAILS': details(ctx, stats, outcome)
       }
     },
   }

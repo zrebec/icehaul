@@ -139,11 +139,11 @@ function bootGame(): void {
   function startDrive(): void {
     const save = logbook.startRun()
     const drive = createDriveScene((stats) => {
-      save(stats)
+      const route = save(stats)
       const outcome = recordRun(stats.score, stats.seed)
       // ESC asked to go back to the menu, and the menu shows the best run.
       if (stats.reason === 'quit') showMenu()
-      else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu))
+      else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu, route))
     }, gameSeed, (_, stats) => save(stats))
     replaceScene(scenes, drive)
   }

@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bestLine, createGameOverScene } from '../gameover.ts'
 import type { RunSummary } from '../../game/runStats.ts'
 
-/** Stands in for zx-kit's any-key flag, the only input this screen reads. */
-const input = vi.hoisted(() => ({ anyKey: false }))
+const lines = vi.hoisted(() => [] as string[])
+const art = vi.hoisted(() => [] as string[])
+vi.mock('../../render/postcards.ts', () => ({
+  drawPostcard: (_: unknown, id: string) => art.push(id),
+}))
+const ctx = { fillRect: () => undefined } as unknown as CanvasRenderingContext2D
+const input = vi.hoisted(() => ({ anyKey: false, dir: null as 'right' | 'left' | null }))
 
 vi.mock('zx-kit', async (importOriginal) => {
   const actual = await importOriginal<typeof import('zx-kit')>()
@@ -15,10 +20,15 @@ vi.mock('zx-kit', async (importOriginal) => {
       return k
     },
     resetInput: vi.fn(),
+    tickMovement: () => input.dir,
+    drawText: (_: unknown, text: string) => lines.push(text),
+    drawTextCentered: (_: unknown, text: string) => lines.push(text),
   }
 })
 
 beforeEach(() => {
+  lines.length = art.length = 0
+  input.dir = null
   input.anyKey = false
 })
 
@@ -56,6 +66,7 @@ describe('game over — leaving the screen', () => {
 
     input.anyKey = true
     scene.update(1000)
+    scene.update(600)
     expect(onContinue).not.toHaveBeenCalled()
   })
 
@@ -69,5 +80,45 @@ describe('game over — leaving the screen', () => {
     input.anyKey = true
     scene.update(16)
     expect(onContinue).toHaveBeenCalledOnce()
+  })
+
+  it('reveals the intact picture, then shows the gap, route best, maneuver and earned stamps', () => {
+    const onContinue = vi.fn()
+    const scene = createGameOverScene({ ...STATS, distance: 14700, deliveries: 2 },
+      OUTCOME, onContinue, { best: 1750, newBest: false })
+    scene.render(ctx)
+    expect(art).toEqual(['empty'])
+    expect(lines).toHaveLength(0)
+    scene.update(1600)
+    scene.render(ctx)
+    expect(lines.join(' ')).toContain('300 M')
+    expect(lines.join(' ')).toContain('1750')
+    expect(lines.join(' ')).toContain('STEADY HAND')
+    expect(lines.join(' ')).toContain('2 LOADS')
+    input.anyKey = true
+    input.dir = 'right'
+    scene.update(16)
+    scene.render(ctx)
+    expect(lines.join(' ')).toContain('FIRST DELIVERY')
+    expect(onContinue).not.toHaveBeenCalled()
+  })
+
+  it('keeps shortfalls under a metre visible and all text inside the ZX grid', () => {
+    const scene = createGameOverScene({
+      ...STATS, distance: 99999.91, deliveries: 19, reason: 'crash', seed: 0xffff_ffff,
+      score: 999999, stamps: ['first', 'ice', 'pass', 'follow', 'eco', 'club'],
+    }, OUTCOME, vi.fn(), { best: 999999, newBest: true })
+    scene.update(1600)
+    for (let i = 0; i < 4; i++) {
+      scene.render(ctx)
+      input.anyKey = true
+      input.dir = 'right'
+      scene.update(16)
+    }
+    expect(art).toContain('recovery')
+    expect(lines.join(' ')).toContain('1 M')
+    expect(lines.join(' ')).toContain('50 KM CLUB')
+    expect(lines.join(' ')).toContain('4294967295')
+    for (const line of lines) expect(line).toMatch(/^[ -~]{0,32}$/)
   })
 })
