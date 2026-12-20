@@ -4,7 +4,7 @@ import { cardFromSearch, screenFor, availableCards } from '../postcards.ts'
 
 describe('native postcard reader', () => {
   it('loads the milestone plates and memoizes each parsed bitmap', () => {
-    expect(availableCards.slice(0, 5)).toEqual(ALBUM.slice(0, 5))
+    expect(availableCards).toEqual(ALBUM)
     for (const card of availableCards) {
       const parsed = screenFor(card)
       expect(parsed.bitmap.width).toBe(256)
