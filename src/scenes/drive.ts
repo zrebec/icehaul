@@ -49,7 +49,7 @@ import { getRoadsideObjects } from '../game/roadside.ts'
 import { tickTraffic, getVisibleTraffic, resetTraffic } from '../game/traffic.ts'
 import { computeRoadEdges } from '../game/roadgeometry.ts'
 import {
-  isMissionExpired, remainingM,
+  isMissionExpired, remainingM, type MissionState,
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
 import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
@@ -113,6 +113,13 @@ type DriveState = 'waiting' | 'playing' | 'paused' | 'crashing' | 'confirmQuit'
 /** The key that ends a run early. Asked twice, so one stray press costs nothing. */
 export const QUIT_KEY = 'Escape'
 
+/** Read-only instruments for the real-input route tests and local test drive. */
+export interface DriveScene extends Scene {
+  readonly vehicle: Readonly<Vehicle>
+  readonly mission: Readonly<MissionState>
+  readonly stats: RunStats
+}
+
 /**
  * @param onRunEnd - Called once, when the run is over: by a game over, or by
  *   the player ending it with {@link QUIT_KEY} (`reason: 'quit'`).
@@ -121,7 +128,7 @@ export function createDriveScene(
   onRunEnd: (stats: RunSummary) => void,
   gameSeed: number,
   onDelivery?: (receipt: DeliveryReceipt, stats: RunStats) => void,
-): Scene {
+): DriveScene {
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
   let elapsedMs = 0
@@ -277,6 +284,9 @@ export function createDriveScene(
 
   return {
     name: 'drive',
+    vehicle: v,
+    mission,
+    get stats() { return snapshot() },
 
     onPause() {
       covered = true
