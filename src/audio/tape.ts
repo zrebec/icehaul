@@ -65,7 +65,7 @@ function decodeTape(tap: Uint8Array) {
   }
   phases.push({ start: ticks, phase: 'done' })
   return {
-    screen: blocks[3]!.subarray(1, -1), byteEnds, phases, ticks,
+    screen: blocks[3]!.subarray(1, -1), byteEnds, phases, ticks, duration: ticks / CLOCK,
     ends: Uint32Array.from(ends), levels: Int8Array.from(levels),
   }
 }
@@ -97,7 +97,7 @@ export function screenRow(row: number): number {
 
 /** The square wave at the device's sample rate, including the three gaps. */
 export function tapePCM(tape: Tape, rate: number): Float32Array<ArrayBuffer> {
-  const pcm = new Float32Array(Math.ceil(tape.ticks / CLOCK * rate))
+  const pcm = new Float32Array(Math.ceil(tape.duration * rate))
   let edge = 0
   for (let i = 0; i < pcm.length; i++) {
     const t = i * CLOCK / rate

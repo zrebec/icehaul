@@ -103,7 +103,9 @@ let allOk = true
 try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 1024, deviceScaleFactor: 1 })
-  await page.goto(URL, { waitUntil: 'networkidle0' })
+  const target = new globalThis.URL(URL)
+  target.searchParams.set('tape', '0')
+  await page.goto(target.href, { waitUntil: 'networkidle0' })
   await new Promise((r) => setTimeout(r, 400))
 
   // The cursor blinks on a 400 ms cycle, so two captures 400 ms apart land on

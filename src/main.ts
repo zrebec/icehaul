@@ -17,6 +17,7 @@ import {
 import { CANVAS_SCALE, GAME_HEIGHT, GAME_WIDTH, SCANLINE_ALPHA, CRT_CURVE_INTENSITY } from './config.ts'
 import { createDriveScene } from './scenes/drive.ts'
 import { createGameOverScene } from './scenes/gameover.ts'
+import { createLoadingScene } from './scenes/loading.ts'
 import { createIntroScene } from './scenes/intro.ts'
 import { roadSeedFromSearch } from './game/seed.ts'
 import { loadPrefs } from './game/prefs.ts'
@@ -100,8 +101,10 @@ function bootGame(): void {
   // then, which is why the saved value has to be handed to `initAudio` here rather
   // than applied earlier and hoped for.
   window.addEventListener('keydown', () => {
-    initAudio(prefs.volume)
-    resumeAudio()
+    if (typeof AudioContext !== 'undefined') {
+      initAudio(prefs.volume)
+      resumeAudio()
+    }
   }, { once: true })
 
   // `O` cycles the debug overlay; `?debug=` opens it without a keypress. It
@@ -133,7 +136,8 @@ function bootGame(): void {
     replaceScene(scenes, drive)
   }
 
-  pushScene(scenes, createIntroScene(startDrive))
+  const skipTape = new URLSearchParams(location.search).get('tape') === '0'
+  pushScene(scenes, skipTape ? createIntroScene(startDrive) : createLoadingScene(showMenu))
 
   let last = performance.now()
   function frame(now: number) {
