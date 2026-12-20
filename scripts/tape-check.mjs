@@ -18,10 +18,27 @@ try {
   await page.waitForSelector('#tape-border')
   const borderColors = () => page.evaluate(() => {
     const border = document.querySelector('#tape-border')
-    const data = border.getContext('2d').getImageData(0, 0, 1, 224).data
+    const data = border.getContext('2d').getImageData(0, 0, 1, border.height).data
     const colors = new Set()
     for (let i = 0; i < data.length; i += 4) colors.add(Array.from(data.slice(i, i + 3)).join(','))
     return [...colors].sort()
+  })
+  const borderRuns = () => page.evaluate(() => {
+    const border = document.querySelector('#tape-border')
+    const { width, height } = border
+    const data = border.getContext('2d').getImageData(0, 0, width, height).data
+    const runs = []
+    let first = 0
+    let split = 0
+    for (let y = 0; y < height; y++) {
+      const row = y * width * 4
+      if (data[row] !== data[row + (width - 1) * 4]) split++
+      if (y && data[row] !== data[row - width * 4]) {
+        if (first) runs.push(y - first)
+        first = y
+      }
+    }
+    return { runs, split }
   })
   const snapshot = () => page.evaluate(() => {
     const c = document.querySelector('#game')
@@ -37,6 +54,10 @@ try {
   await page.keyboard.press('Enter')
   await wait(300)
   assert.deepEqual(await borderColors(), ['0,205,205', '205,0,0'])
+  if (process.argv.includes('--save-frames')) await page.screenshot({path: 'clash-pilot.png'})
+  const pilot = await borderRuns()
+  assert.ok(pilot.runs.includes(9) && pilot.runs.includes(10), 'pilot width must follow 2168 T-states')
+  assert.ok(pilot.split > 0, 'pilot edges must be visible within scanlines')
   await page.keyboard.press('Enter', { delay: 300 })
   await page.waitForSelector('#tape-border', { hidden: true })
   const menu = await snapshot()
@@ -50,6 +71,11 @@ try {
     await page.keyboard.press('x')
     await at(24000)
     assert.deepEqual(await borderColors(), ['0,0,205', '205,205,0'])
+    const data = await borderRuns()
+    assert.ok(data.runs.some(v => v === 3 || v === 4), 'data needs short pulses')
+    assert.ok(data.runs.some(v => v === 7 || v === 8), 'data needs long pulses')
+    assert.ok(data.split > 0, 'data must change mid-scanline')
+    if (process.argv.includes('--save-frames')) await page.screenshot({path: 'clash-data.png'})
     const mono = await snapshot()
     assert.deepEqual(new Set(mono), new Set([0, 0xcdcdcd]))
     assert.ok(mono.slice(64 * 256).every(c => c === 0))

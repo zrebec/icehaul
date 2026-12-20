@@ -1,9 +1,10 @@
 import {
-  C, blinkVisible, consumeAnyKey, drawBitmapAttrs, drawTapeStripes, drawText,
+  C, blinkVisible, consumeAnyKey, drawBitmapAttrs, drawText,
   getAudioContext, getMasterGain, parseSCR, resetInput, tickMovement,
   type Scene,
 } from 'zx-kit'
 import { sideA, screenRow, tapeAt, tapePCM } from '../audio/tape.ts'
+import { BORDER_HEIGHT, BORDER_WIDTH, drawTapeBorder } from '../render/tapeBorder.ts'
 import { GAME_WIDTH, GAME_HEIGHT } from '../config.ts'
 
 const HOLD_PICTURE_S = 0.8
@@ -61,8 +62,8 @@ export function createLoadingScene(showMenu: () => void): Scene {
     name: 'loading',
     onEnter() {
       border = document.createElement('canvas')
-      border.width = GAME_WIDTH + 32
-      border.height = GAME_HEIGHT + 32
+      border.width = BORDER_WIDTH
+      border.height = BORDER_HEIGHT
       border.id = 'tape-border'
       document.getElementById('game')?.before(border)
     },
@@ -94,13 +95,8 @@ export function createLoadingScene(showMenu: () => void): Scene {
         return
       }
 
-      const { phase, bytes } = tapeAt(sideA, seconds)
-      const pilot = phase === 'pilot'
-      if (border) drawTapeStripes(border.getContext('2d')!, seconds * 1000, {
-        side: 'border', band: 16, width: border.width, height: border.height,
-        colors: pilot ? [C.RED, C.CYAN] : phase === 'data' ? [C.BLUE, C.YELLOW] : [C.BLACK],
-        speed: pilot ? 6 : 9, stripeHeight: pilot ? 8 : 4,
-      })
+      if (border) drawTapeBorder(border.getContext('2d')!, seconds)
+      const { bytes } = tapeAt(sideA, seconds)
       if (bytes === 0) return
       const { mono, color } = layers ??= pictureLayers()
       if (bytes < 6144) {

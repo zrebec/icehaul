@@ -7,6 +7,18 @@ this file records decisions, benchmarks and open questions. Do not duplicate con
 
 ## Where to pick up
 
+### Northern Lights playtest — 2026-12-20
+
+Fox rejected the first tape border (`fc83360`). *„Tu sa iba strieda modrá a žltá ale to vôbec
+není analogový signál, ktorý by šiel z pásky.“* Chaos Bunny was the visual reference. The Strana B
+screen bytes and audio were correct, yet the bands advanced on a separate fixed clock. A screen
+match and two correct colours per phase missed the defect. Judge the motion during the pilot,
+changing data **and repeated bytes**. The border must follow the actual tape edges.
+
+The replacement reads the pulse stream on a 48K raster. The decisive check is that an edge can
+fall *inside* a scanline. A gradient fails even when both its colours and its frequency are right.
+This models the TAP waveform directly. There is no artificial noise or ROM polling delay.
+
 State on `main` at `3012ce7` — #76 merged 2026-09-01, package `0.24.0`, **853 tests / 41 files**.
 The three-tier graphics work is landed, and so is everything the audit of it raised except the
 drawings themselves. Older entries below remain the history that explains its constraints; where

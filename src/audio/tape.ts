@@ -6,7 +6,7 @@
 import tapeUrl from '../assets/icehaul-a.tap?url&inline'
 import { inlineBytes } from '../assets/bytes.ts'
 
-const CLOCK = 3_500_000
+export const CLOCK = 3_500_000
 type Phase = 'pilot' | 'data' | 'gap' | 'done'
 
 function decodeTape(tap: Uint8Array) {
@@ -80,14 +80,19 @@ export function tapeAt(tape: Tape, seconds: number): { phase: Phase; bytes: numb
     if (step.start > t) break
     phase = step.phase
   }
+  return { phase, bytes: upperBound(tape.byteEnds, t) }
+}
+
+/** First pulse (or byte) whose end has not yet been reached. */
+export function upperBound(ends: Uint32Array, t: number): number {
   let lo = 0
-  let hi = tape.byteEnds.length
+  let hi = ends.length
   while (lo < hi) {
     const mid = (lo + hi) >>> 1
-    if (tape.byteEnds[mid]! <= t) lo = mid + 1
+    if (ends[mid]! <= t) lo = mid + 1
     else hi = mid
   }
-  return { phase, bytes: lo }
+  return lo
 }
 
 /** Raster y of a 32-byte run written in Spectrum memory order. */
