@@ -8,6 +8,8 @@ const url = new URL(process.env.ICEROADS_URL ?? 'http://localhost:5174/')
 url.searchParams.set('tape', '0')
 url.searchParams.set('seed', '42')
 const saveFrames = process.argv.includes('--save-frames')
+const records = process.argv.includes('--records')
+const historical = JSON.stringify({ version: 1, timestamp: 0, data: [{ name: 'DRIVER', score: 9000, seed: 42 }] })
 const key = 'zxkit:iceroads-logbook:default'
 const browser = await puppeteer.launch({ headless: true })
 try {
@@ -29,13 +31,38 @@ try {
     return data
   }
   await page.goto(url.href, { waitUntil: 'networkidle0' })
+  if (records) {
+    // All writes here are in Puppeteer's temporary profile.
+    await page.evaluate((k, archive) => {
+      localStorage.setItem(k, '{')
+      localStorage.setItem('zxkit:iceroads:hiscore', archive)
+      localStorage.setItem('zxkit:iceroads-northern-lights:hiscore', '{')
+      localStorage.setItem('zxkit:iceroads-prefs:default', '{')
+    }, key, historical)
+    await page.reload({ waitUntil: 'networkidle0' })
+  }
   await tap('Enter')
   await page.keyboard.down('Enter')
   await wait(3200)
   await page.keyboard.up('Enter')
   await page.keyboard.down('ArrowUp')
+  if (records) {
+    // Reach a scoring block before the loss, shifting into second on the way.
+    // From rest the low-rpm torque dip keeps first below 10 km/h for
+    // about eight seconds. Shift near 26 km/h, clear of second's lug band.
+    await wait(12500)
+    await page.keyboard.up('ArrowUp')
+    await page.keyboard.down('Shift')
+    await tap('d')
+    await page.keyboard.up('Shift')
+    await page.keyboard.down('ArrowUp')
+    await wait(10800)
+  }
   await page.keyboard.down('ArrowRight')
-  await page.waitForFunction(k => !!localStorage.getItem(k), { timeout: 15000 }, key)
+  await page.waitForFunction(k => {
+    try { return JSON.parse(localStorage.getItem(k))?.data?.cards?.includes('recovery') }
+    catch { return false }
+  }, { timeout: 15000 }, key)
   await page.keyboard.up('ArrowRight')
   await page.keyboard.up('ArrowUp')
   const book = await page.evaluate(k => JSON.parse(localStorage.getItem(k)).data, key)
@@ -64,8 +91,38 @@ try {
   await tap('Enter')
   assert.ok(picture === await frame('owned-full'), 'album did not reopen the unlocked picture')
   assert.deepEqual(await page.evaluate(k => JSON.parse(localStorage.getItem(k)).data, key), book)
-  assert.deepEqual(errors, [])
   console.log('PASS: off-road crash, guard, report, reload and unmodified album entry')
+  if (records) {
+    assert.ok(book.totalM >= 100 && book.routes[42] > 0, 'expected a scoring run at ' + book.totalM + 'm')
+    const scores = await page.evaluate(() => ({
+      archive: localStorage.getItem('zxkit:iceroads:hiscore'),
+      current: JSON.parse(localStorage.getItem('zxkit:iceroads-northern-lights:hiscore')).data,
+    }))
+    assert.equal(scores.archive, historical)
+    assert.deepEqual(scores.current, [{ name: 'DRIVER', seed: 42, score: book.routes[42] }])
+    console.log('PASS: damaged saves, per-seed best, new standings and intact historical table')
+
+    // Some browsers throw on access to localStorage itself.
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('Unavailable in this context', 'SecurityError') },
+      })
+    })
+    await page.reload({ waitUntil: 'networkidle0' })
+    const before = await frame('blocked-menu')
+    await tap('Enter')
+    const ready = await frame('blocked-truck')
+    assert.ok(before !== ready, 'blocked storage prevented a new drive')
+    await tap('Escape')
+    await tap('ArrowDown')
+    await tap('Enter')
+    const profile = await frame('blocked-profile')
+    assert.ok(profile !== ready && profile !== before, 'cannot enter the temporary profile')
+    await tap('ArrowRight')
+    assert.ok(profile !== await frame('blocked-stamps'), 'cannot navigate the temporary profile')
+    console.log('PASS: drive, quit and logbook with storage denied')
+  }
+  assert.deepEqual(errors, [])
 } finally {
   await browser.close()
 }
