@@ -9,7 +9,7 @@
  * first non-asphalt segment at START_ASPHALT_M = 1000 m. Capturing ice or a
  * surface transition would need clutch + upshift automation.
  *
- * The first Enter tap dismisses the loading screen. Ignition is deliberately a
+ * The first Enter tap selects START. Ignition is deliberately a
  * separate held Enter: starting the engine needs CRANK_NEEDED_MS, and combining
  * the two inputs would make the harness depend on scene-transition timing.
  *
@@ -77,12 +77,11 @@ try {
   await page.click('canvas#game') // unlocks the audio context
   await sleep(500)
 
-  // Loading screen: one edge-triggered Enter press.
+  // Select START on the title screen.
   await page.keyboard.press('Enter', { delay: 90 })
   await sleep(150)
 
-  // Ignition: hold, do not tap. drive.ts needs both the keydown edge and a
-  // sustained isHeld('Enter') from zx-kit's input map, which a real key gives.
+  // Keep Enter down until the engine catches.
   await page.keyboard.down('Enter')
   await sleep(CRANK_HOLD_MS)
   await page.keyboard.up('Enter')

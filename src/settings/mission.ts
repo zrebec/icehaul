@@ -209,14 +209,14 @@ export const PLAN_ACCEL_MS2 = 1.1
 
 /**
  * Distance between plan samples, metres. Fine enough that a 100 m ice segment is
- * ten samples and coarse enough that an 8 km leg is 800 — computed once per leg,
+ * ten samples and coarse enough that a 5 km leg is 500 — computed once per leg,
  * never per frame.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
  * Krok vzorkovania plánu, v metroch.
  *
- * Dosť jemný na to, aby 100 m ľadu bolo desať vzoriek, a dosť hrubý na to, aby 8 km
- * etapa bola 800 — počíta sa raz na etapu, nie každý snímok.
+ * Dosť jemný na to, aby 100 m ľadu bolo desať vzoriek, a dosť hrubý na to, aby 5 km
+ * etapa bola 500 — počíta sa raz na etapu, nie každý snímok.
  */
 export const PLAN_STEP_M = 10
 
@@ -229,9 +229,9 @@ export const PLAN_STEP_M = 10
  * for imperfect shifting, hesitation, a cautious line and reading the road
  * through the windscreen instead of from the seed.
  *
- * Calibrated, not guessed: `completability.test.ts` runs three strategies across
- * the seed catalogue, and the target Fox set is **moderate passes with a small
- * margin, conservative fails on the harder routes**.
+ * This multiplier applies to the ideal driving time only. Waiting for gaps
+ * is budgeted separately by PLAN_TRAFFIC_ALLOWANCE_S_PER_KM and checked on
+ * the six reference routes in liveTraffic.test.ts.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
  * Koľkokrát viac času než ideálna stopa hodiny pridelia (1.6).
@@ -239,18 +239,13 @@ export const PLAN_STEP_M = 10
  * **Toto je hlavná páka rozpočtu.** Ideál je vodič, ktorý pozná každý meter vopred,
  * nezmešká radenie a nikdy nezaváha z pochybností. Nikto taký nie je.
  *
- * Nakalibrované, nie odhadnuté — proti zadaniu *moderate prejde, conservative padne
- * na ťažších trasách*:
+ * Historická kalibrácia pred zvýšením hustoty premávky a pevnými etapami.
+ * Dnešné výsledky s premávkou sú v docs/seeds.md.
  *
  *     1.35 → 43,9 km/h    moderate padá      conservative padá
  *     1.50 → 40,0 km/h    moderate prejde    conservative padá
  *     1.60 → 37,7 km/h    moderate prejde    conservative padá   ← nasadené
  *     1.70 → 35,7 km/h    obaja prejdú
- *
- * **↓ nižšie:** hodiny tlačia. Pod ~1.4 začne byť trasa nedokončiteľná pre kohokoľvek,
- * kto jazdí opatrne.
- * **↑ vyššie:** hodiny prestanú byť prekážkou — čo je stav pred #47 a Fox ho označil
- * za priveľkú benevolenciu.
  */
 export const PLAN_SLACK = 1.6
 
@@ -392,23 +387,12 @@ export const DELIVERY_TIME_LIMIT_MS =
 /**
  * How much of a leg's unused time carries into the next one (0–1).
  *
- * 1.0 — drive well and you bank every second of it, which is what the owner
- * chose and what the delivery jingle implies. Watch it across a long run: time
- * saved compounds, so by the fifth delivery the clock may have stopped being a
- * pressure at all. If it does, this is the dial — no code changes with it.
+ * Every unused second carries over. Only the next leg's new budget is
+ * constrained by the planner's speed limits.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
- * Koľko nevyužitého času sa prenáša do ďalšej etapy (1.0).
- *
- * **Foxovo rozhodnutie a nemá sa meniť bez opýtania.** Jazdi dobre a nasporíš každú
- * sekundu — to je zámer a to hovorí aj tá znelka pri odovzdaní.
- *
- * **Čo ale ostáva otvorené, je strop na banku:** nasporený čas sa kumuluje —
- * seed 42 dá víťaznej stratégii 2,7 → 6,9 → 9,0 min do tretieho odovzdania.
- * (Staršie čísla 15,2 → 16,6 → 19,6 boli zle odmerané: zahŕňali aj celý
- * rozpočet nasledujúcej etapy.) Zastropovať banku
- * necháva prenos štedrý a berie mu len to kumulovanie; znížiť tento podiel by trestalo
- * práve dobrého vodiča, čo je iná vec a Fox ju už raz zamietol.
+ * Fox zvolil prenos celého zostatku bez stropu. Sprísňuje sa iba rozpočet
+ * novej etapy, nasporený čas zostáva celý.
  */
 export const DELIVERY_TIME_CARRY_PCT = 1.0
 
@@ -418,14 +402,14 @@ export const DELIVERY_TIME_CARRY_PCT = 1.0
  * How much {@link PLAN_SLACK} shrinks with each delivery.
  *
  * The first leg keeps the full slack; leg 2 is planned with 1.58, leg 3 with
- * 1.56, and so on until {@link LEG_SLACK_MAX_CUT} stops it. One step takes
- * about 1.25 % off a leg's budget — roughly eight seconds on a 6 km leg.
+ * 1.56, and so on until {@link LEG_SLACK_MAX_CUT} stops it. Each step subtracts
+ * 2% of the ideal driving time before the planner applies its pace limits.
  *
  * Fox, 2026-11-04: fuel and time are both plentiful, and later legs should get
  * harder in fine steps. Without this every leg was priced the same, so a run
  * only ever got easier: the clock carries over in full and the bank grows.
  *
- * Measured over seven legs on the multi-leg seeds: 0.025 ended the reference
+ * Original seven-leg calibration before the traffic ramp: 0.025 ended the reference
  * `smart` driver on seed 42 after four deliveries and 0.015 after five, where
  * without a ramp it finishes all seven (already 12 % over its own budget on
  * leg 5). The fast drivers' results did not change at all — the clock is not
@@ -435,8 +419,8 @@ export const DELIVERY_TIME_CARRY_PCT = 1.0
  * O koľko sa {@link PLAN_SLACK} zmenší s každým odovzdaním.
  *
  * Prvá etapa má plnú rezervu, druhá 1,58, tretia 1,56 a tak ďalej, kým to
- * nezastaví {@link LEG_SLACK_MAX_CUT}. Jeden krok zoberie etape asi 1,25 %
- * času — zhruba osem sekúnd na 6 km.
+ * nezastaví {@link LEG_SLACK_MAX_CUT}. Každý krok odoberie 2 % ideálneho
+ * času jazdy pred uplatnením hraníc plánovaného tempa.
  *
  * Rýchlym vodičom to nezmení nič, lebo ich nezastavujú hodiny. Pocíti to
  * opatrný vodič, ktorý si dnes čas len šetrí.

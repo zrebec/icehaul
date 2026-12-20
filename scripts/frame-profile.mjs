@@ -48,7 +48,7 @@ try {
   await page.goto(target.href, { waitUntil: 'networkidle0' })
   await page.evaluate(() => new Promise(r => setTimeout(r, 800)))
 
-  // Dismiss the loading screen, then crank with a separate held ENTER so the
+  // Select START, then crank with a separate held ENTER so the
   // profile starts in the same state as a real run.
   await page.keyboard.press('Enter', { delay: 90 })
   await page.evaluate(() => new Promise(r => setTimeout(r, 150)))

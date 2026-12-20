@@ -7,10 +7,8 @@
  * player who reads 24 knows the ice cost them the delivery long before the clock
  * did. Canisters say the same thing about the other resource.
  *
- * Pure on purpose. The scene it feeds cannot be unit-tested — jsdom has no 2D
- * context — so everything that can be got wrong lives here instead, where a test
- * can hold it: the division that can be by zero, and the clock that has to keep
- * counting past an hour.
+ * The logbook and results use the same calculations, including a start-line
+ * exit with zero elapsed time and a run that spans multiple hours.
  */
 
 import type { Stamp } from './stamps.ts'

@@ -103,7 +103,7 @@ function emitWheelSpray(
   }
 }
 
-/** Pose index as `n/5`, so the debug readout says how many steps exist. */
+/** Signed pose index and the current number of drawings. */
 function state(angle: number): string {
   return `${angle > 0 ? '+' : ''}${angle}/${PLAYER_TRUCK_ANGLES.length}`
 }
@@ -172,9 +172,8 @@ export function createDriveScene(
   // Both are inert unless the clutch (SHIFT) is held; see game/vehicle.ts.
   let shiftUpQueued = false
   let shiftDownQueued = false
-  // Clutch pedal. A LEVEL, not an edge: the skill is *when you let it out*, so the
-  // physics needs the held state every tick, not a one-shot. Read from the event
-  // rather than isHeld() because zx-kit's input map is arrow/letter keys only.
+  // The clutch is held until release. Track it alongside the shift keys so
+  // the delivery overlay can ignore pedal input while the drive is covered.
   let clutchHeld = false
   // ENTER ignition — crank the engine (hold to start). wasStalled tracks audio transition.
   let restartQueued = false
