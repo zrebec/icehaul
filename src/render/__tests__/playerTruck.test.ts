@@ -1,4 +1,4 @@
-import { C, mirrorBitmap, type Bitmap } from 'zx-kit'
+import { bitmapPixelMask, C, mirrorBitmap, type Bitmap } from 'zx-kit'
 import { describe, expect, it } from 'vitest'
 import {
   PLAYER_TRUCK_ANGLES,
@@ -14,6 +14,7 @@ import {
   getPlayerTruckCollisionBitmap,
   getPlayerTruckCollisionMask,
   getPlayerTruckLampPositions,
+  getPlayerTruckRoadMask,
   getPlayerTruckWheelPositions,
   quantizeTruckAngle,
   updatePlayerTruckArticulation,
@@ -177,6 +178,18 @@ describe('player road-train articulation', () => {
 })
 
 describe('player road-train collision and anchors', () => {
+  it('shares identical immutable scanlines and tyre patches across cab poses', () => {
+    const rows = new Set(PLAYER_TRUCK_COLLISION_MASKS.flat().flatMap(mask => mask.rows))
+    expect(rows.size).toBeLessThan(PLAYER_TRUCK_ANGLES.length * PLAYER_TRUCK_H)
+    for (const cab of PLAYER_TRUCK_ANGLES) {
+      for (const trailer of PLAYER_TRUCK_ANGLES) {
+        const pose = state(cab, trailer)
+        expect(getPlayerTruckRoadMask(pose)).toBe(getPlayerTruckRoadMask(state(0, trailer)))
+        expect(getPlayerTruckCollisionMask(pose)).toEqual(bitmapPixelMask(getPlayerTruckCollisionBitmap(pose)))
+      }
+    }
+  })
+
   it('precomputes all 25 compact bitmap and pixel-mask combinations', () => {
     expect(PLAYER_TRUCK_COLLISION_BITMAPS).toHaveLength(5)
     expect(PLAYER_TRUCK_COLLISION_MASKS).toHaveLength(5)

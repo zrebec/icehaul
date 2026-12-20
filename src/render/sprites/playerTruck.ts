@@ -776,14 +776,33 @@ function mergeCollision(cabAngle: TruckAngle, trailerAngle: TruckAngle): Bitmap 
   return createBitmap(data, PLAYER_TRUCK_W, PLAYER_TRUCK_H)
 }
 
-/** All 25 unions are built once; render/update/collision allocate nothing per frame. */
+/** Build each union once. The cache uses the same opaque bases as drawPlayerTruck. */
 export const PLAYER_TRUCK_COLLISION_BITMAPS: readonly (readonly Bitmap[])[] =
   PLAYER_TRUCK_ANGLES.map((cabAngle) =>
     PLAYER_TRUCK_ANGLES.map((trailerAngle) => mergeCollision(cabAngle, trailerAngle)),
   )
 
-export const PLAYER_TRUCK_COLLISION_MASKS: readonly (readonly PixelMask[])[] =
-  PLAYER_TRUCK_COLLISION_BITMAPS.map((row) => row.map(bitmapPixelMask))
+// Repeated rows dominate this cache. All 40 bits fit exactly in a JS number.
+// Discard the lookup table after construction and keep immutable ZX-KIT rows.
+function collisionMasks(): readonly (readonly PixelMask[])[] {
+  const unique = new Map<number, readonly number[]>()
+  return PLAYER_TRUCK_COLLISION_BITMAPS.map(line => line.map(bitmap => {
+    const mask = bitmapPixelMask(bitmap)
+    const rows = mask.rows.map((row, y) => {
+      let key = 0
+      for (let b = 0; b < PLAYER_TRUCK_W / 8; b++) {
+        key = key * 256 + bitmap.data[y * (PLAYER_TRUCK_W / 8) + b]!
+      }
+      const cached = unique.get(key)
+      if (cached) return cached
+      unique.set(key, row)
+      return row
+    })
+    return { ...mask, rows }
+  }))
+}
+
+export const PLAYER_TRUCK_COLLISION_MASKS = collisionMasks()
 
 // The sprite is a rear-high projection: its upper body is not a tyre touching
 // the shoulder. Off-road physics therefore follows the two tyre contact patches,
@@ -809,8 +828,10 @@ function roadContactMask(source: PixelMask): PixelMask {
   }
 }
 
+// Only the trailer reaches the road contact strip.
+const trailerContacts = PLAYER_TRUCK_COLLISION_MASKS[0]!.map(roadContactMask)
 export const PLAYER_TRUCK_ROAD_MASKS: readonly (readonly PixelMask[])[] =
-  PLAYER_TRUCK_COLLISION_MASKS.map((row) => row.map(roadContactMask))
+  PLAYER_TRUCK_ANGLES.map(() => trailerContacts)
 
 export function getPlayerTruckCollisionBitmap(state: Readonly<PlayerTruckArticulation>): Bitmap {
   return PLAYER_TRUCK_COLLISION_BITMAPS[state.cabAngle + 2]![state.trailerAngle + 2]!
