@@ -1,11 +1,11 @@
 import {
-  C, blinkVisible, consumeAnyKey, drawBitmapAttrs, drawText,
-  getAudioContext, getMasterGain, parseSCR, resetInput, tickMovement,
+  C, blinkVisible, consumeAnyKey, curveDisplay, drawBitmapAttrs, drawScanlines, drawText,
+  getAudioContext, getMasterGain, parseSCR, resetInput, setupCanvas, tickMovement,
   type Scene,
 } from 'zx-kit'
 import { sideA, screenRow, tapeAt, tapePCM } from '../audio/tape.ts'
 import { BORDER_HEIGHT, BORDER_WIDTH, drawTapeBorder } from '../render/tapeBorder.ts'
-import { GAME_WIDTH, GAME_HEIGHT } from '../config.ts'
+import { CANVAS_SCALE, CRT_CURVE_INTENSITY, GAME_WIDTH, GAME_HEIGHT, SCANLINE_ALPHA } from '../config.ts'
 
 const HOLD_PICTURE_S = 0.8
 
@@ -55,17 +55,24 @@ function pictureLayers() {
 export function createLoadingScene(showMenu: () => void): Scene {
   let player: ReturnType<typeof playTape> | undefined
   let layers: ReturnType<typeof pictureLayers> | undefined
-  let border: HTMLCanvasElement | undefined
+  let border: CanvasRenderingContext2D | undefined
+  let screen: HTMLCanvasElement | null = null
   let elapsedMs = 0
   let seconds = 0
   return {
     name: 'loading',
     onEnter() {
-      border = document.createElement('canvas')
-      border.width = BORDER_WIDTH
-      border.height = BORDER_HEIGHT
-      border.id = 'tape-border'
-      document.getElementById('game')?.before(border)
+      screen = document.querySelector<HTMLCanvasElement>('#game')
+      if (!screen) return
+      const canvas = document.createElement('canvas')
+      canvas.id = 'tape-border'
+      border = setupCanvas(canvas, CANVAS_SCALE, BORDER_WIDTH, BORDER_HEIGHT)
+      canvas.style.width = ''
+      canvas.style.height = ''
+      // A single CRT surrounds both the border and the screen RAM.
+      curveDisplay(screen, 0)
+      curveDisplay(canvas, CRT_CURVE_INTENSITY)
+      screen.before(canvas)
     },
     update(dt) {
       elapsedMs += dt
@@ -83,7 +90,8 @@ export function createLoadingScene(showMenu: () => void): Scene {
     },
     onExit() {
       player?.stop()
-      border?.remove()
+      border?.canvas.remove()
+      if (screen) curveDisplay(screen, CRT_CURVE_INTENSITY)
       resetInput()
     },
     render(ctx) {
@@ -95,7 +103,10 @@ export function createLoadingScene(showMenu: () => void): Scene {
         return
       }
 
-      if (border) drawTapeBorder(border.getContext('2d')!, seconds)
+      if (border) {
+        drawTapeBorder(border, seconds)
+        if (SCANLINE_ALPHA > 0) drawScanlines(border, SCANLINE_ALPHA)
+      }
       const { bytes } = tapeAt(sideA, seconds)
       if (bytes === 0) return
       const { mono, color } = layers ??= pictureLayers()

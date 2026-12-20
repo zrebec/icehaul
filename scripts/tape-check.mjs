@@ -20,20 +20,22 @@ try {
     const border = document.querySelector('#tape-border')
     const data = border.getContext('2d').getImageData(0, 0, 1, border.height).data
     const colors = new Set()
-    for (let i = 0; i < data.length; i += 4) colors.add(Array.from(data.slice(i, i + 3)).join(','))
+    const scale = border.height / 256
+    for (let i = 0; i < data.length; i += 4 * scale) colors.add(Array.from(data.slice(i, i + 3)).join(','))
     return [...colors].sort()
   })
   const borderRuns = () => page.evaluate(() => {
     const border = document.querySelector('#tape-border')
     const { width, height } = border
     const data = border.getContext('2d').getImageData(0, 0, width, height).data
+    const scale = height / 256
     const runs = []
     let first = 0
     let split = 0
-    for (let y = 0; y < height; y++) {
-      const row = y * width * 4
+    for (let y = 0; y < 256; y++) {
+      const row = y * scale * width * 4
       if (data[row] !== data[row + (width - 1) * 4]) split++
-      if (y && data[row] !== data[row - width * 4]) {
+      if (y && data[row] !== data[row - scale * width * 4]) {
         if (first) runs.push(y - first)
         first = y
       }
@@ -55,6 +57,18 @@ try {
   await wait(300)
   assert.deepEqual(await borderColors(), ['0,205,205', '205,0,0'])
   if (process.argv.includes('--save-frames')) await page.screenshot({path: 'clash-pilot.png'})
+  const monitor = await page.evaluate(() => {
+    const border = document.querySelector('#tape-border')
+    const screen = document.querySelector('#game')
+    const px = border.getContext('2d').getImageData(0, 0, 1, 2).data
+    return {
+      sameScale: border.height / 256 === screen.height / 192,
+      line: Math.max(...px.slice(4, 7)),
+      corners: getComputedStyle(screen).borderRadius,
+    }
+  })
+  assert.ok(monitor.sameScale && monitor.line > 0 && monitor.line < 100, 'CRT lines should run through the border')
+  assert.equal(monitor.corners, '0px', 'only round the corners of the outer monitor')
   const pilot = await borderRuns()
   assert.ok(pilot.runs.includes(9) && pilot.runs.includes(10), 'pilot width must follow 2168 T-states')
   assert.ok(pilot.split > 0, 'pilot edges must be visible within scanlines')
