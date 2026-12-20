@@ -41,7 +41,7 @@ import {
 } from '../render/sprites/playerTruck.ts'
 import { clearPendingGlow, pendingGlow } from '../render/vehicleGlow.ts'
 import { drawHUD } from '../render/hud.ts'
-import { drawTopBar } from '../render/topbar.ts'
+import { drawTopBar, fuelGuide } from '../render/topbar.ts'
 import { startEngine, updateEngine, stopEngine, muteEngine, unmuteEngine } from '../audio/engine.ts'
 import { checkCanisterPickup, getVisibleCanisters, resetCanisters } from '../game/canisters.ts'
 import { getRoadsideObjects } from '../game/roadside.ts'
@@ -790,7 +790,9 @@ export function createDriveScene(
       const fuelWarn = v.fuel < LOW_FUEL_WARN
       const fuelCrit = v.fuel < LOW_FUEL_CRITICAL
 
+      const visible = getVisibleCanisters(v.distance, PERSPECTIVE_K)
       drawTopBar(ctx, {
+        fuelGuide: visible[0] ? fuelGuide(visible[0], v.distance, v.x) : null,
         distance: v.distance, score: score.points, elapsedMs,
         dangerAhead: isDangerAhead(v.distance),
         curveAhead: sharpCurveAhead(v.distance),
@@ -817,7 +819,6 @@ export function createDriveScene(
       drawTraffic(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, traffic,
         (d) => getCurvatureAt(d), glowSpots)
 
-      const visible = getVisibleCanisters(v.distance, PERSPECTIVE_K)
       drawCanisters(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, visible,
         (d) => getCurvatureAt(d))
       renderParticles(ctx, surfaceParticles)

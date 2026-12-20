@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatCurveLabel, formatDangerLabel } from '../topbar.ts'
+import { formatCurveLabel, formatDangerLabel, fuelGuide } from '../topbar.ts'
 import { COLS, CURVE_AHEAD_LOOK_M, CURVE_WARN_CURVATURE, ICE_AHEAD_LOOK_M, type Surface } from '../../config.ts'
 import type { CurveAhead, DangerAhead } from '../../game/road.ts'
 
@@ -74,5 +74,17 @@ describe('formatCurveLabel', () => {
     // This is why the bend gets one chevron and the surface warning gets two.
     const label = formatCurveLabel(curve({ distanceM: CURVE_AHEAD_LOOK_M }))
     expect(label.length, label).toBeLessThanOrEqual(COLS - 20)
+  })
+})
+
+describe('next fuel guide', () => {
+  const ordinary = { distM: 880, x: 0.5, risky: false, collected: false }
+  it('shows the steering correction and when the truck is inside the pickup radius', () => {
+    expect(fuelGuide(ordinary, 730, 0.2)).toEqual({ text: 'F>150m', aligned: false })
+    expect(fuelGuide(ordinary, 791, 0.3)).toEqual({ text: 'F=90m', aligned: true })
+    expect(fuelGuide(ordinary, 887, 0.9)).toEqual({ text: 'F<0m', aligned: false })
+  })
+  it('marks a detour and stays between SCORE and DIST', () => {
+    expect(fuelGuide({ ...ordinary, risky: true, x: -0.62 }, 730, 0.5).text).toBe('F!<150m')
   })
 })

@@ -119,7 +119,7 @@ export function getVisibleCanisters(cameraDist: number, visibleRange: number): r
   const result: Canister[] = []
   for (let leg = Math.max(0, Math.floor(cameraDist / LEG_DISTANCE_M)); leg * LEG_DISTANCE_M <= far; leg++) {
     for (const can of stopsFor(leg)) {
-      if (!can.collected && can.distM >= cameraDist - 10 && can.distM <= far) result.push(can)
+      if (!can.collected && can.distM >= cameraDist - CANISTER_PICKUP_DEPTH_M && can.distM <= far) result.push(can)
     }
   }
   return result

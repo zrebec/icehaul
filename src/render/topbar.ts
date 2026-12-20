@@ -1,5 +1,6 @@
 import { C, CELL, drawText, drawTextCentered } from 'zx-kit'
-import { type Surface, COLS, GAME_WIDTH, STATUS_BAR_ROWS, CURVE_WARN_CURVATURE } from '../config.ts'
+import { type Surface, CANISTER_PICKUP_RADIUS, COLS, GAME_WIDTH, STATUS_BAR_ROWS, CURVE_WARN_CURVATURE } from '../config.ts'
+import type { Canister } from '../game/canisters.ts'
 import type { CurveAhead, DangerAhead } from '../game/road.ts'
 
 function fmtKm(distM: number): string {
@@ -47,6 +48,14 @@ export function formatCurveLabel(curve: CurveAhead): string {
   return `CURVE ${metres}m ${curve.curvature < 0 ? '<' : '>'}`
 }
 
+/** At most seven cells between the score and odometer. F! marks the detour. */
+export function fuelGuide(can: Canister, distance: number, x: number) {
+  const aligned = Math.abs(can.x - x) < CANISTER_PICKUP_RADIUS
+  const arrow = aligned ? '=' : can.x < x ? '<' : '>'
+  const metres = Math.max(0, Math.round((can.distM - distance) / 10) * 10)
+  return { text: `${can.risky ? 'F!' : 'F'}${arrow}${metres}m`, aligned }
+}
+
 export function drawTopBar(
   ctx: CanvasRenderingContext2D,
   state: {
@@ -56,6 +65,7 @@ export function drawTopBar(
     dangerAhead: DangerAhead | null
     curveAhead: CurveAhead | null
     iceAheadBlink: boolean
+    fuelGuide?: ReturnType<typeof fuelGuide> | null
     lowFuel?: boolean
     lowFuelBlink?: boolean
   },
@@ -69,6 +79,11 @@ export function drawTopBar(
 
   const distStr = `DIST ${fmtKm(state.distance).padStart(5)}km`
   drawText(ctx, distStr, GAME_WIDTH - distStr.length * CELL, 0, C.B_WHITE, C.BLACK)
+
+  const guide = state.fuelGuide
+  if (guide && scoreStr.length <= 7 && 13 + guide.text.length <= COLS - distStr.length) {
+    drawText(ctx, guide.text, 13 * CELL, 0, guide.aligned ? C.B_GREEN : C.B_YELLOW, C.BLACK)
+  }
 
   const totalSec = Math.floor(state.elapsedMs / 1000)
   const mm = Math.floor(totalSec / 60).toString().padStart(2, '0')
