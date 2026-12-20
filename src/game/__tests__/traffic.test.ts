@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  followPlayerSpeed, resetTraffic, tickTraffic, getVisibleTraffic, trafficSpacingAt,
+  followPlayerSpeed, resetTraffic, tickTraffic, stepFleet, getVisibleTraffic, trafficSpacingAt,
 } from '../traffic.ts'
 import { getTrafficSpriteRows, projectTrafficVehicle } from '../../render/road3d.ts'
 import { resetRoad, getSurfaceAt, getGripAt, getCurvatureAt } from '../road.ts'
@@ -33,6 +33,21 @@ describe('resetTraffic', () => {
 })
 
 describe('tickTraffic', () => {
+  it('can forecast a queue without moving live vehicles or advancing the spawn stream', () => {
+    resetRoad(42)
+    resetTraffic(43)
+    tickTraffic(1000, 0.5, 40, 50)
+    const observed = getVisibleTraffic(1000, Infinity, 100)
+    const before = structuredClone(observed)
+    const forecast = observed.map(v => ({ ...v }))
+    expect(forecast.length).toBeGreaterThan(0)
+    const road = { surfaceAt: getSurfaceAt, curvatureAt: getCurvatureAt, gripAt: getGripAt }
+    for (let i = 0; i < 20; i++) stepFleet(forecast, 1000, 0.5, 0, 50, road)
+    expect(getVisibleTraffic(1000, Infinity, 100)).toEqual(before)
+    for (let i = 0; i < 20; i++) tickTraffic(1000, 0.5, 0, 50, road)
+    expect(getVisibleTraffic(1000, Infinity, 100)).toEqual(forecast)
+  })
+
   it('spawns vehicles ahead of the player', () => {
     tickTraffic(900, 0, 60, 16)
     const visible = getVisibleTraffic(900, 200)

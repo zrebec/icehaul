@@ -303,22 +303,31 @@ export function tickTraffic(
   dtMs: number,
   road?: RoadSampler,
 ): void {
+  while (_nextSpawnDist < playerDist + 500) {
+    spawnVehicle()
+  }
+
+  stepFleet(_vehicles, playerDist, playerX, playerSpeed, dtMs, road)
+}
+
+/** Integrate only the supplied vehicles. The route test can inspect an
+ * overtaking window on copies without consuming a single future spawn. */
+export function stepFleet(
+  vehicles: DrivenVehicle[], playerDist: number, playerX: number,
+  playerSpeed: number, dtMs: number, road?: RoadSampler,
+): void {
   const dt = dtMs / 1000
   // A truck astride the centre line still occupies the right lane. Once it
   // is fully across, traffic may continue in its own lane.
   const inLane = playerX >= -0.25 && playerX <= 1.25
   const priorPlayerM = playerDist - playerSpeed / 3.6 * dt
 
-  while (_nextSpawnDist < playerDist + 500) {
-    spawnVehicle()
-  }
-
   // Oncoming traffic is deliberately untouched — Fox's call. Whatever it does
   // with its brakes happens behind lamps that face away from the player, so it
   // would be work nobody could see, and slowing it would quietly make the road
   // safer.
   const same: DrivenVehicle[] = []
-  for (const v of _vehicles) {
+  for (const v of vehicles) {
     if (v.gone) continue
     if (v.dir === 'same') { same.push(v); continue }
     v.distM -= (v.speed / 3.6) * dt
@@ -376,8 +385,8 @@ export function tickTraffic(
 
   // Keep the live set small without changing the seeded spawn sequence.
   let live = 0
-  for (const v of _vehicles) if (!v.gone) _vehicles[live++] = v
-  _vehicles.length = live
+  for (const v of vehicles) if (!v.gone) vehicles[live++] = v
+  vehicles.length = live
 }
 
 /**
