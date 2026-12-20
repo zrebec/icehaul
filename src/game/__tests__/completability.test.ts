@@ -1,47 +1,9 @@
 /**
- * Completability simulation — the delivery run.
- *
- * Runs the vehicle physics frame-by-frame (16 ms ticks, ~60 fps) with a
- * proportional speed controller and a simple steering P-controller that
- * keeps the truck centred. This is an ideal-driver lower bound: if it fails
- * here, no human can complete it either.
- *
- * Three strategies are compared:
- *   aggressive  — push speed as high as surface allows
- *   moderate    — careful but not paranoid
- *   conservative — fuel-first, bare-minimum speed above the 43 km/h average
- *
- * The test asserts that at least ONE strategy can complete 5 km within
- * 7 minutes without running out of fuel.  A detailed surface/speed table
- * is always printed so you can see what's eating the budget.
- *
- * ── Off-road ────────────────────────────────────────────────────────────────
- * This file used to say "off-road is not checked", and that hole is exactly how
- * an ice-in-a-sharp-curve layout — which no human can hold — kept passing. Every
- * tick now also asks the game's own geometry whether the truck left the road, and
- * a separate assertion forbids the run drive.ts would have ended.
- *
- * The excursion is *recorded, not acted on*: the sim keeps driving afterwards, so
- * "is there enough time and fuel" stays answerable independently of "can it be
- * steered". Two questions, two verdicts — collapsing them would mean one broken
- * axis blinds the other. See `controllability.test.ts` for the lateral envelope.
- *
- * ── Past the first delivery ─────────────────────────────────────────────────
- * The sweep below stops at 5 km, and for a long time that was the whole file —
- * which is exactly how 0.8.1 shipped a second leg asking for 15 to 25 km against
- * a clock that had just been reset to eight minutes. "Completable" meant "the
- * first leg is completable" and nothing more.
- *
- * So `runSim` now takes a leg count and walks the real `game/mission.ts` state
- * machine, the same one the drive scene runs. Beyond one leg the driver also has
- * to refuel: a delivery only pays back half a tank and a leg costs most of one,
- * so canisters stop being a bonus and become the thing that keeps the run alive.
- * The bot detours for them the way a human does — only when it needs the fuel,
- * only when the road is straight enough and grippy enough to be worth leaving
- * the middle for — and confirms the pickup by calling the game's own
- * `checkCanisterPickup`, never a re-derived threshold.
+ * Isolate the road, clock and fuel budget from moving traffic. Run the
+ * production vehicle with manual clutch and steering at 16 ms. Record
+ * excursions separately so a failure in one axis cannot hide another.
+ * The traffic acceptance drives exercise all systems together.
  */
-
 import { describe, it, expect } from 'vitest'
 import { resetRoad, getSurfaceAt, getCurvatureAt, getGripAt, accelFor, type Surface } from '../road.ts'
 import { createVehicle, tickVehicle } from '../vehicle.ts'
@@ -344,107 +306,24 @@ const ENVELOPE_MARGIN = 0.9
 const ENVELOPE_LOOKAHEAD_M = 400
 const ENVELOPE_STEP_M = 10
 
-/**
- * A driver: how fast to go, and how readily to leave the middle of the road for
- * a jerrycan.
- *
- * The second half started as one global constant and had to become per-driver
- * the moment the envelope driver existed. At the physical limit the tank is the
- * binding constraint long before the clock is — measured, it ran dry at 4608 m
- * of a 5000 m leg — and no speed cap fixes that honestly, because the answer a
- * real driver reaches for is not *go slower*, it is *stop for fuel*.
- * Fox: **"nech envelope zbiera kanistre. Sú o prežití."**
- */
 interface Driver {
-  /** Speed to hold at `distM`, km/h. */
   target: Strategy
-  /**
-   * Fuel level below which this driver will detour for a canister.
-   *
-   * The human proxies wait until they are down to two thirds, which is what a
-   * person does when a detour still feels like a risk. The envelope driver takes
-   * every one that is on its way, because it is meant to be the best driver on
-   * the road and the best driver does not drive past free fuel at 120 km/h.
-   */
-  seekFuel: number
-  /**
-   * Whether this driver takes canisters even when the harness has them switched
-   * off.
-   *
-   * The switch exists so the first-leg test can ask a clean question — *can you
-   * make 5 km on one tank?* — and for a human proxy that is the right question.
-   * For the envelope driver it is the wrong one: it is meant to be the best
-   * driver the route allows, the route lays fuel along it, and driving past it
-   * at 120 km/h is not skill. Measured with the switch off, it ran dry at 4608 m
-   * of a 5000 m leg while every human proxy finished on one tank.
-   */
-  alwaysCollects?: boolean
 }
-
-const HUMAN_SEEK_FUEL = 0.65
-const ENVELOPE_SEEK_FUEL = 0.95
 
 const STRATEGIES: Record<string, Driver> = {
-  aggressive: { target: fromTable(SPEED_TABLES.aggressive!), seekFuel: HUMAN_SEEK_FUEL },
-  moderate: { target: fromTable(SPEED_TABLES.moderate!), seekFuel: HUMAN_SEEK_FUEL },
-  conservative: { target: fromTable(SPEED_TABLES.conservative!), seekFuel: HUMAN_SEEK_FUEL },
-  smart: { target: fromTable(SPEED_TABLES.smart!), seekFuel: HUMAN_SEEK_FUEL },
-  envelope: { target: envelopeTarget, seekFuel: ENVELOPE_SEEK_FUEL, alwaysCollects: true },
+  aggressive: { target: fromTable(SPEED_TABLES.aggressive!) },
+  moderate: { target: fromTable(SPEED_TABLES.moderate!) },
+  conservative: { target: fromTable(SPEED_TABLES.conservative!) },
+  smart: { target: fromTable(SPEED_TABLES.smart!) },
+  envelope: { target: envelopeTarget },
 }
 
-/**
- * ── Refuelling detour ───────────────────────────────────────────────────────
- * A delivery pays back half a tank and a leg costs most of one, so past the
- * first drop-off the run lives or dies on canisters. These say when the driver
- * is willing to leave the middle of the road for one — the same judgement a
- * human makes, and deliberately conservative on all three axes.
- */
-/** Superseded by {@link Driver.seekFuel} — kept only as the humans' figure,
- *  which is what this was when there was only one kind of driver. */
-const CANISTER_SEEK_FUEL = HUMAN_SEEK_FUEL
-/** How far ahead a canister has to be to be worth aiming at (metres). */
-const CANISTER_SEEK_LOOK_M = 260
-/**
- * Grip below which the driver stays in the middle whatever the fuel says.
- * Swerving for a jerrycan on ice is how you end up in the snowbank, and the
- * off-road assertion below would rightly call that a failure of the route.
- */
-const CANISTER_SEEK_MIN_GRIP = 0.6
-/**
- * Sharpest curvature the driver will detour through. A bend moves the road
- * out from under a truck that is already off-centre.
- */
-const CANISTER_SEEK_MAX_CURVE = 0.8
-/**
- * Lateral limit for the detour. Canisters sit at up to ±0.9 and the pickup
- * radius is 0.25, so ±0.7 reaches every one of them while keeping the truck
- * clear of the kerb — measured: at x = 1.0 on a straight there are 3 px of
- * road left, and a bend eats more than that.
- */
-const CANISTER_SEEK_MAX_X = 0.7
-
-/**
- * Where the driver wants to be laterally: the middle, unless it is short of
- * fuel and there is a canister ahead worth a detour.
- */
-function canisterAimX(distM: number, fuel: number, seekFuel: number): number {
-  if (fuel >= seekFuel) return 0
-  if (getGripAt(distM) < CANISTER_SEEK_MIN_GRIP) return 0
-  if (Math.abs(getCurvatureAt(distM)) > CANISTER_SEEK_MAX_CURVE) return 0
-
-  const ahead = getVisibleCanisters(distM, CANISTER_SEEK_LOOK_M)
-  let nearest: number | null = null
-  let nearestDist = Infinity
-  for (const c of ahead) {
-    const gap = c.distM - distM
-    if (gap <= 0 || gap >= nearestDist) continue
-    // Do not commit to a detour that a bend between here and there would spoil.
-    if (Math.abs(getCurvatureAt(c.distM)) > CANISTER_SEEK_MAX_CURVE) continue
-    nearest = c.x
-    nearestDist = gap
-  }
-  if (nearest === null) return 0
-  return Math.max(-CANISTER_SEEK_MAX_X, Math.min(CANISTER_SEEK_MAX_X, nearest))
+/** Stay in the right lane. The three ordinary cans must suffice without
+ * committing to the shoulder or the opposite lane. */
+function canisterAimX(distM: number): number {
+  const stop = getVisibleCanisters(distM, 150)[0]
+  if (!stop || stop.risky) return 0.45
+  return stop.x
 }
 
 /** Mirrors `drive.ts:547` — where the truck is drawn for a given lateral state. */
@@ -466,7 +345,7 @@ const MULTI_SEEDS = [0, 1, 7, 42, 99, 137, 256, 500, 777, 999,
 interface SimOptions {
   /** Deliveries to attempt. 1 — the default — is the original first-leg run. */
   legs?: number
-  /** Let the driver detour for canisters. Required for more than one leg. */
+  /** Disable pickups only for the no-fuel control group. */
   collectCanisters?: boolean
 }
 
@@ -477,7 +356,7 @@ function runSim(
   opts: SimOptions = {},
 ): SimResult {
   const legCount = opts.legs ?? 1
-  const collectCanisters = (opts.collectCanisters ?? false) || driver.alwaysCollects === true
+  const collectCanisters = opts.collectCanisters ?? true
 
   resetRoad(seed)
   // Same offset the drive scene uses, so the sim meets the canisters the player
@@ -489,7 +368,7 @@ function runSim(
   let lastSurface   = getSurfaceAt(0) as Surface
   let segStartDist  = 0
   let segStartTime  = 0
-  let segStartFuel  = v.fuel
+  let fuelUsed = 0
   const segments: SegmentSummary[] = []
   // Clutch driver state (see the shift block in the loop below).
   let clutchPhase: 'in' | 'out' = 'out'
@@ -522,11 +401,10 @@ function runSim(
   // leg's tighter slack exactly as the drive scene would.
   let legBudgetGrantedMs = mission.lastBudgetMs
 
-  function flushSegment(currentSurface: Surface, nowDist: number, nowTime: number, nowFuel: number) {
+  function flushSegment(currentSurface: Surface, nowDist: number, nowTime: number) {
     const lengthM = nowDist - segStartDist
     if (lengthM < 1) return
     const timeS   = (nowTime - segStartTime) / 1000
-    const fuelUsed = segStartFuel - nowFuel
     const avgKph  = timeS > 0 ? (lengthM / 1000) / (timeS / 3600) : 0
     segments.push({
       surface: lastSurface,
@@ -545,7 +423,7 @@ function runSim(
     lastSurface  = currentSurface
     segStartDist = nowDist
     segStartTime = nowTime
-    segStartFuel = nowFuel
+    fuelUsed = 0
   }
 
   while (mission.deliveryCount < legCount && !isMissionExpired(mission)) {
@@ -560,11 +438,11 @@ function runSim(
     const throttle = v.speed < target
     const brake    = v.speed > target + 5
 
-    // Steering P-controller — hold the aim line, counter vx drift. The aim is
-    // the middle of the road unless the driver is detouring for fuel.
-    const aimX = collectCanisters ? canisterAimX(v.distance, v.fuel, driver.seekFuel) : 0
-    const steerLeft  = v.x > aimX + 0.08 || v.vx > 0.12
-    const steerRight = v.x < aimX - 0.08 || v.vx < -0.12
+    // Anticipate lateral drift on approach.
+    const aimX = collectCanisters ? canisterAimX(v.distance) : 0.45
+    const projectedX = v.x + v.vx * 0.30
+    const steerLeft  = projectedX > aimX + 0.025
+    const steerRight = projectedX < aimX - 0.025
 
     // Auto-gearbox — keep revs in the power band so the ideal driver can use the
     // full speed range (mirrors what a human does with A/D shifting). rpm = speed / to.
@@ -611,6 +489,7 @@ function runSim(
       }
     }
 
+    const fuelBefore = v.fuel
     tickVehicle(
       v,
       {
@@ -620,6 +499,7 @@ function runSim(
       },
       surface, grip, accel, DT_MS, curvature,
     )
+    fuelUsed += fuelBefore - v.fuel
 
     // ── Did the truck leave the road? ──────────────────────────────────────
     // Measured through the game's own geometry, not a re-derived threshold.
@@ -638,15 +518,14 @@ function runSim(
 
     // Segment tracking
     if (surface !== lastSurface) {
-      flushSegment(surface, v.distance, elapsedMs, v.fuel)
+      flushSegment(surface, v.distance, elapsedMs)
     }
 
     elapsedMs += DT_MS
     tickMission(mission, DT_MS)
 
     // Refuelling — the same call drive.ts makes, so a pickup here is a pickup
-    // there. Skipped entirely on a single-leg run, which is what keeps the
-    // "aggressive runs dry" assertion below meaningful.
+    // there. The no-pickup control runs disable this deliberately.
     if (collectCanisters) {
       const gained = checkCanisterPickup(v.distance, v.x)
       if (gained > 0) {
@@ -684,7 +563,7 @@ function runSim(
     }
 
     if (v.fuel <= 0 && v.speed < 1) {
-      flushSegment(surface, v.distance, elapsedMs, v.fuel)
+      flushSegment(surface, v.distance, elapsedMs)
       return {
         strategy: strategyName,
         completed: false,
@@ -705,7 +584,7 @@ function runSim(
   }
 
   const finalSurface = getSurfaceAt(v.distance) as Surface
-  flushSegment(finalSurface, v.distance, elapsedMs, v.fuel)
+  flushSegment(finalSurface, v.distance, elapsedMs)
 
   const timedOut = mission.deliveryCount < legCount
   return {
@@ -784,6 +663,14 @@ describe('completability — first 5 km (first delivery)', () => {
     expect(results.length).toBe(Object.keys(STRATEGIES).length)
   })
 
+  it('keeps burn separate from top-ups on the same surface', () => {
+    for (const result of results) {
+      expect(result.segments.every(s => s.fuelUsed >= 0)).toBe(true)
+      if (!result.completed) continue
+      expect(result.segments.reduce((sum, s) => sum + s.fuelUsed, 0)).toBeGreaterThan(1.1)
+    }
+  })
+
   it('at least one strategy completes 5 km within the time and fuel budget', () => {
     const wins = results.filter(r => r.completed)
     if (wins.length === 0) {
@@ -815,7 +702,7 @@ describe('completability — first 5 km (first delivery)', () => {
     // seed's road. Printed, because it is now the most interesting number here.
     const firstLegMs = legBudgetMs(0, LEG_DISTANCE_M, roadFor(SEED), { firstLeg: true })
     console.log(`Required min avg speed: ${((LEG_DISTANCE_M / 1000) / (firstLegMs / 3600000)).toFixed(1)} km/h`)
-    expect(nonAsphalt.length).toBeGreaterThanOrEqual(0) // informational
+    expect(nonAsphalt.length).toBeGreaterThan(0)
   })
 })
 
@@ -899,7 +786,7 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
     expect(sweep.length).toBe(MULTI_SEEDS.length)
   })
 
-  it('aggressive strategy never times out (may run dry on fuel, but never hits 8 min wall)', () => {
+  it('aggressive strategy never times out on the route budget', () => {
     // Aggressive may run out of fuel on heavy-surface seeds — that is by design.
     // What we forbid is a TIMEOUT: if it times out, the time limit is too tight.
     const timedOut = sweep.filter(s => {
@@ -907,7 +794,7 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
       return agg.failReason === 'timeout'
     })
     if (timedOut.length > 0) {
-      console.log(`\n❌ Aggressive TIMED OUT on ${timedOut.length} seed(s) — consider raising DELIVERY_TIME_LIMIT_MS:`)
+      console.log(`\n❌ Aggressive TIMED OUT on ${timedOut.length} seed(s):`)
       for (const f of timedOut) {
         const agg = f.allResults.find(r => r.strategy === 'aggressive')!
         console.log(`  seed ${f.seed} (${f.surfaces}): reached ${agg.distanceM}m in ${(agg.elapsedMs/1000).toFixed(0)}s`)
@@ -983,18 +870,17 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
     expect(crashed.length).toBe(0)
   })
 
-  it('aggressive strategy is fuel-limited on at least one seed — FUEL OUT path is reachable', () => {
-    // NOTE: this is a single-leg run, which is why it is still true — a
-    // single-leg run never collects canisters. See the multi-leg block below.
-    // Confirms the drive.ts triggerGameOver("fuel") path is exercisable in practice,
-    // not just theoretically wired. Aggressive burns fuel fast on heavy-surface seeds;
-    // the sim has no canister pickups, so it runs dry before finishing 5 km on those seeds.
-    const fuelOut = sweep.filter(s => {
-      const agg = s.allResults.find(r => r.strategy === 'aggressive')!
-      return agg.failReason === 'fuel'
-    })
-    expect(fuelOut.length).toBeGreaterThan(0)
-  })
+  it.each([42, 133104, 1443866, 534501, 1327161, 52662])(
+    'no driver reaches 5 km without taking fuel on seed %i, coast included', seed => {
+      for (const [name, driver] of Object.entries(STRATEGIES)) {
+        const run = runSim(name, driver, seed, { collectCanisters: false })
+        expect(run.deliveries, name).toBe(0)
+        expect(run.canisters).toBe(0)
+        expect(run.distanceM).toBeLessThan(5000)
+        if (name === 'aggressive') expect(run.failReason).toBe('fuel')
+      }
+    },
+  )
 })
 
 // ─── Past the first delivery ─────────────────────────────────────────────────
@@ -1004,7 +890,7 @@ describe('completability — multi-seed sweep (20 seeds)', () => {
 // over, with a tank that only got half a refill — had never been simulated once.
 
 const MULTI_LEG_COUNT = 3
-const MULTI_LEG_SEEDS = [1443866, 534501, 1327161, 52662, 42]
+const MULTI_LEG_SEEDS = [42, 133104, 1443866, 534501, 1327161, 52662]
 
 describe(`completability — ${MULTI_LEG_COUNT} legs (past the first delivery)`, () => {
   type LegRun = { seed: number; results: SimResult[]; best: SimResult }
@@ -1110,10 +996,6 @@ describe(`completability — ${MULTI_LEG_COUNT} legs (past the first delivery)`,
   })
 
   it('the refuelling detour never puts the truck off the road', () => {
-    // The bot leaves the middle of the road to collect, which is a new way to
-    // fail that the single-leg runs never had. Measured: severity stays at 0,
-    // so the ±0.7 aim clamp plus the grip and curvature gates hold.
-    //
     // The envelope driver is excluded for the same reason as in the sweep above:
     // it is at the physical limit by construction, and it was measured to leave
     // the road with the detour switched *off* as readily as with it on — so its

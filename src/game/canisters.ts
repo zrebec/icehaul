@@ -1,14 +1,16 @@
 import {
-  CANISTER_SPACING_M, CANISTER_SPACING_JITTER, CANISTER_X_RANGE,
+  CANISTERS_PER_LEG, CANISTER_WINDOW_M, LEG_DISTANCE_M, DELIVERY_FUEL_REFILL,
   CANISTER_FUEL, CANISTER_PICKUP_RADIUS, CANISTER_PICKUP_DEPTH_M,
+  FUEL_BASE_PER_KM, FUEL_SPEED_PER_KM_KPH, SURFACE_FUEL_MULT,
 } from '../config.ts'
+import { getCurvatureAt, getGripAt, getSurfaceAt } from './road.ts'
+import type { RoadSampler } from './safespeed.ts'
 
 export interface Canister {
-  /** Absolute world distance along the road (metres). */
+  /** Absolute road distance (m), then lateral position (±1 is the road edge). */
   distM: number
-  /** Lateral position: -1..+1 (0=centre, ±1=edge). */
   x: number
-  /** Has this canister been collected? */
+  risky: boolean
   collected: boolean
 }
 
@@ -19,73 +21,106 @@ function hash(n: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 0x100000000
 }
 
-let _canisters: Canister[] = []
-let _nextSpawnDist = 400
-let _seed = 0
+const route: RoadSampler = {
+  surfaceAt: getSurfaceAt, gripAt: getGripAt, curvatureAt: getCurvatureAt,
+}
+
+// Even starting with only the depot refill, driving 40 on the costliest
+// surface must reach the next ordinary stop after declining the detour.
+const reservePerM = (FUEL_BASE_PER_KM + 40 * FUEL_SPEED_PER_KM_KPH
+  * Math.max(...Object.values(SURFACE_FUEL_MULT))) / 1000
+
+function canSkip(stops: Canister[], skip: number, startM: number): boolean {
+  let fuel = DELIVERY_FUEL_REFILL
+  let last = startM
+  for (const [i, stop] of stops.entries()) {
+    if (i === skip) continue
+    fuel -= (stop.distM - last) * reservePerM
+    if (fuel <= 0) return false
+    fuel = Math.min(1, fuel + CANISTER_FUEL)
+    last = stop.distM
+  }
+  return fuel > (startM + LEG_DISTANCE_M - last) * reservePerM
+}
+
+/** Plan a leg by index, independent of how far the renderer looked ahead. */
+export function planCanisters(seed: number, leg: number, road: RoadSampler): Canister[] {
+  const start = leg * LEG_DISTANCE_M
+  const key = seed + leg * 997
+  const stops: Canister[] = []
+  for (let slot = 0; slot < CANISTERS_PER_LEG; slot++) {
+    const mark = start + (slot + 1) * LEG_DISTANCE_M / (CANISTERS_PER_LEG + 1)
+    const roll = key + slot * 67
+    let best = Infinity
+    let distM = mark
+    // Prefer a stable approach and exit. On an uninterrupted bend the
+    // winning position is still inside this slot's own ±120 m window.
+    for (let step = -3; step <= 3; step++) {
+      const d = mark + step * CANISTER_WINDOW_M / 3
+      let difficulty = hash(roll + step) * 0.35
+      for (const at of [d - 50, d, d + 20]) {
+        difficulty += Math.abs(road.curvatureAt(at)) + 1 - road.gripAt(at)
+        if (road.surfaceAt(at) === 'ice') difficulty += 0.5
+      }
+      if (difficulty < best) {
+        best = difficulty
+        distM = d
+      }
+    }
+    const spread = best > 1.5 ? 0.09 : 0.21
+    stops.push({ distM, x: 0.45 + (hash(roll + 17) * 2 - 1) * spread, risky: false, collected: false })
+  }
+
+  const optional = stops.filter((_, i) => canSkip(stops, i, start))
+  const detour = optional[Math.floor(hash(key + 377) * optional.length)]!
+  detour.risky = true
+  // A shoulder or a trip across the centre line. Keep the opposite-lane
+  // option off blind bends, where no player could judge the oncoming gap.
+  const exposed = Math.abs(road.curvatureAt(detour.distM)) > 0.6 || road.gripAt(detour.distM) < 0.6
+  detour.x = exposed || hash(key + 398) < 0.5 ? 0.94 : -0.62
+  return stops
+}
+
+let stream = 0
+const legs = new Map<number, Canister[]>()
 
 export function resetCanisters(seed: number): void {
-  _seed = seed
-  _canisters = []
-  _nextSpawnDist = 400
+  stream = seed
+  legs.clear()
 }
 
-/**
- * Ensures canisters are generated up to `upToDist`.
- * Each canister has a random lateral position — some in centre (easy),
- * some near the edge (risky), occasionally on the kerb line (very risky).
- */
-function ensureCanisters(upToDist: number): void {
-  while (_nextSpawnDist < upToDist + 200) {
-    const idx = _canisters.length
-    const h1 = hash(idx * 67 + 13 + _seed)
-    const h2 = hash(idx * 43 + 29 + _seed)
-
-    const x = (h1 * 2 - 1) * CANISTER_X_RANGE  // -0.9..+0.9
-
-    _canisters.push({ distM: _nextSpawnDist, x, collected: false })
-
-    const jitter = 1 + (h2 * 2 - 1) * CANISTER_SPACING_JITTER
-    _nextSpawnDist += CANISTER_SPACING_M * jitter
+function stopsFor(leg: number): Canister[] {
+  let stops = legs.get(leg)
+  if (!stops) {
+    stops = planCanisters(stream, leg, route)
+    legs.set(leg, stops)
   }
+  return stops
 }
 
-/**
- * Check for canister pickup. Returns fuel gained (0 if no pickup).
- * Call once per frame with the truck's current position.
- */
+/** Pickups are one-shot and only after crossing the mark. There are no
+ * canisters in the first or last 15 m, so a pickup never straddles a leg. */
 export function checkCanisterPickup(truckDist: number, truckX: number): number {
-  ensureCanisters(truckDist + 200)
-
-  let fuelGained = 0
-  for (const c of _canisters) {
-    if (c.collected) continue
-    if (c.distM < truckDist - 50) { c.collected = true; continue } // passed, gone
-    // Pickup only when truck has REACHED or PASSED the canister (not before it)
-    const ahead = c.distM - truckDist
-    if (ahead > CANISTER_PICKUP_DEPTH_M) continue  // still ahead, too far
-    if (ahead < -CANISTER_PICKUP_DEPTH_M) continue  // too far behind
-    const dx = Math.abs(c.x - truckX)
-    if (ahead <= 0 && dx < CANISTER_PICKUP_RADIUS) {
-      c.collected = true
-      fuelGained += CANISTER_FUEL
+  const leg = Math.floor(truckDist / LEG_DISTANCE_M)
+  if (leg > 0) legs.delete(leg - 1)
+  for (const can of stopsFor(leg)) {
+    const behind = truckDist - can.distM
+    if (can.collected || behind < 0 || behind > CANISTER_PICKUP_DEPTH_M) continue
+    if (Math.abs(can.x - truckX) < CANISTER_PICKUP_RADIUS) {
+      can.collected = true
+      return CANISTER_FUEL
     }
   }
-  return fuelGained
+  return 0
 }
 
-/**
- * Returns uncollected canisters within visible range for rendering.
- * `cameraDist` = truck's current distance.
- * `visibleRange` = how far ahead is visible (world metres to horizon).
- */
 export function getVisibleCanisters(cameraDist: number, visibleRange: number): readonly Canister[] {
-  ensureCanisters(cameraDist + visibleRange + 100)
+  const far = cameraDist + visibleRange
   const result: Canister[] = []
-  for (const c of _canisters) {
-    if (c.collected) continue
-    if (c.distM < cameraDist - 10) continue
-    if (c.distM > cameraDist + visibleRange) break
-    result.push(c)
+  for (let leg = Math.max(0, Math.floor(cameraDist / LEG_DISTANCE_M)); leg * LEG_DISTANCE_M <= far; leg++) {
+    for (const can of stopsFor(leg)) {
+      if (!can.collected && can.distM >= cameraDist - 10 && can.distM <= far) result.push(can)
+    }
   }
   return result
 }

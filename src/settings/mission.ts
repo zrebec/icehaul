@@ -9,50 +9,9 @@
 
 import type { Surface } from './surfaces.ts'
 
-/**
- * Average spacing between fuel canisters on the road (metres).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Priemerný rozostup kanistrov na ceste.
- *
- * **↓ nižšie:** palivo prestane byť téma úplne — a už dnes ňou nie je.
- * **↑ vyššie:** kanistre sa stanú udalosťou. Pozor: rozpočet času s nimi **počíta**
- * (viď {@link PLAN_EXPECTED_CANISTER_PCT}), takže zriedenie kanistrov sprísni aj
- * hodiny, nielen palivo.
- */
-export const CANISTER_SPACING_M = 700
-
-/**
- * Random variation on canister spacing: actual = spacing × (1 ± this).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Náhodné rozhádzanie rozostupu kanistrov (±podiel).
- */
-export const CANISTER_SPACING_JITTER = 0.4
-
-/**
- * Lateral position range for canisters: 0 = centre, 1.0 = road edge.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Kde naprieč cestou kanistre ležia.
- *
- * **Toto je páka, ktorá z paliva spraví rozhodnutie.** Dnes ležia tak, že sa dajú
- * brať mimochodom. Keby ležali pri krajnici, v zákrute alebo na ľade, zbieranie by
- * niečo stálo — a to je presne to, čo z dane robí voľbu.
- */
-export const CANISTER_X_RANGE = 0.9
-
-/**
- * Fuel added per canister pickup (fraction of full tank). 1 segment = 1/5.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Koľko paliva jeden kanister doplní (podiel nádrže).
- *
- * **↓ nižšie:** treba ich viac, palivo je tesnejšie.
- * **↑ vyššie:** jeden kanister vyrieši etapu. Nad ~0.4 prestane mať zmysel brať
- * druhý.
- */
-export const CANISTER_FUEL = 1 / 5
+/** The four stops can move this far each side of their kilometre mark. */
+export const CANISTER_WINDOW_M = 120
+export const CANISTER_FUEL = 0.30
 
 /**
  * Pickup distance threshold in player.x units (how close you must be).
@@ -60,8 +19,7 @@ export const CANISTER_FUEL = 1 / 5
  * ── SK ────────────────────────────────────────────────────────────────────
  * Ako presne treba na kanister trafiť naprieč cestou.
  *
- * **↓ nižšie:** treba mieriť — spolu s {@link CANISTER_X_RANGE} je to celý
- * mechanizmus toho, či je zbieranie zručnosť alebo formalita.
+ * **↓ nižšie:** treba mieriť presnejšie.
  * **↑ vyššie:** stačí ísť približne tade.
  */
 export const CANISTER_PICKUP_RADIUS = 0.25
