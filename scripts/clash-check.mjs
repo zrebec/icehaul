@@ -133,6 +133,14 @@ try {
     await tap('Enter')
     const pixels = await check(label)
     assert.ok(pixels.includes('0,255,255'), 'missing ' + label + ' heading')
+    if (label === 'controls') {
+      await tap('ArrowRight')
+      const next = await check('road guide')
+      assert.ok(next.some((pixel, i) => pixel !== pixels[i]), 'no road guide')
+      assert.ok(next.includes('255,0,0') && next.includes('255,255,0'), 'missing brake colours')
+      await tap('ArrowLeft')
+      assert.deepEqual(await grabFrame(page), pixels, 'left should return to controls')
+    }
     if (label === 'logbook') {
       let previous = pixels
       for (const sub of ['stamps', 'album', 'routes', 'scores']) {

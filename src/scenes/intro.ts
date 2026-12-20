@@ -3,7 +3,10 @@ import {
   isHeld, parseSCR, resetInput, tickMovement, type Scene,
 } from 'zx-kit'
 import { sideA } from '../audio/tape.ts'
-import { COLS } from '../config.ts'
+import {
+  CANISTERS_PER_LEG, CANISTER_FUEL, CANISTER_TIME_BONUS_S, COLS, DELIVERY_FUEL_REFILL,
+  FOLLOW_BONUS, FOLLOW_DISTANCE_M, LEG_DISTANCE_M, PASS_BONUS,
+} from '../config.ts'
 import { getPrefs, updatePrefs, VOLUME_STEP } from '../game/prefs.ts'
 import { bestRun, type RunRecord } from '../game/hiscore.ts'
 import { openLogbook } from '../game/logbook.ts'
@@ -14,7 +17,7 @@ import { center, pageHeader, pageFooter } from './menuScreen.ts'
 const SCREEN = parseSCR(sideA.screen)
 const ITEMS = ['START', 'LOGBOOK', 'CONTROLS', 'OPTIONS'] as const
 const OPTIONS = ['GLOW', 'CONTOUR', 'VOLUME', 'BACK'] as const
-type Page = 'TITLE' | Exclude<typeof ITEMS[number], 'START'>
+type Page = 'TITLE' | 'GUIDE' | Exclude<typeof ITEMS[number], 'START'>
 
 export const INTRO_HINT = 'ARROWS + ENTER'
 
@@ -46,7 +49,7 @@ function adjust(index: number, step: -1 | 0 | 1): void {
 }
 
 function controls(ctx: CanvasRenderingContext2D): void {
-  pageHeader(ctx, 'CONTROLS')
+  pageHeader(ctx, 'CONTROLS', '1/2')
   const rows = [
     ['HOLD ENTER', 'START ENGINE'],
     ['UP / DOWN', 'GAS / BRAKE'],
@@ -63,7 +66,30 @@ function controls(ctx: CanvasRenderingContext2D): void {
     drawText(ctx, action!, 17 * CELL, y, C.B_WHITE)
   })
   center(ctx, 'RELEASE SHIFT TO ENGAGE', 20, C.GREEN)
-  pageFooter(ctx, 'ENTER / ESC   BACK')
+  pageFooter(ctx, '<> ROAD GUIDE  ESC BACK')
+}
+
+function guide(ctx: CanvasRenderingContext2D): void {
+  pageHeader(ctx, 'ROAD GUIDE', '2/2')
+  function line(row: number, tag: string, text: string) {
+    drawText(ctx, tag, 2 * CELL, row * CELL, C.B_YELLOW)
+    drawText(ctx, text, 10 * CELL, row * CELL, C.B_WHITE)
+  }
+  line(3, 'DEPOT', `EVERY ${LEG_DISTANCE_M / 1000} KM  +${DELIVERY_FUEL_REFILL * 100}%`)
+  line(4, CANISTERS_PER_LEG + ' CANS', `+${CANISTER_FUEL * 100}% AND +${CANISTER_TIME_BONUS_S}S EACH`)
+  line(6, 'F< F>', 'AIM LEFT OR RIGHT')
+  line(7, 'F=', 'ON TARGET')
+  line(8, 'F!', 'RISKY DETOUR')
+  drawText(ctx, ' ICE 90m > 40 ', 2 * CELL, 10 * CELL, C.BLACK, C.B_YELLOW)
+  drawText(ctx, '40 KM/H IN 90m', 17 * CELL, 10 * CELL, C.B_WHITE)
+  drawText(ctx, '   PREPARE    ', 2 * CELL, 11 * CELL, C.BLACK, C.B_YELLOW)
+  drawText(ctx, '  BRAKE NOW   ', 17 * CELL, 11 * CELL, C.B_WHITE, C.B_RED)
+  line(14, 'FOL', 'MATCH SPEED    +' + FOLLOW_BONUS)
+  center(ctx, `HOLD A 2-4S GAP FOR ${FOLLOW_DISTANCE_M}m`, 15, C.B_CYAN)
+  line(17, 'PASS', 'ON THE LEFT    +' + PASS_BONUS)
+  center(ctx, 'LEAVE 2S. SETTLE ON RIGHT', 18, C.B_CYAN)
+  center(ctx, 'ONE BONUS PER VEHICLE', 20, C.GREEN)
+  pageFooter(ctx, '<> CONTROLS    ESC BACK')
 }
 
 /** Returning from a run creates a fresh menu, never a new tape. */
@@ -124,6 +150,7 @@ export function createIntroScene(
           else adjust(option, 0)
         }
       } else if (confirm) page = 'TITLE'
+      else if (dir === 'left' || dir === 'right') page = page === 'CONTROLS' ? 'GUIDE' : 'CONTROLS'
     },
     onExit: resetInput,
     render(ctx) {
@@ -148,6 +175,7 @@ export function createIntroScene(
           pageFooter(ctx, 'ESC   BACK')
           break
         case 'CONTROLS': controls(ctx); break
+        case 'GUIDE': guide(ctx); break
         case 'LOGBOOK': logbook.render(ctx)
       }
     },
