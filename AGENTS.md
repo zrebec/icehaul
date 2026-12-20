@@ -19,6 +19,25 @@ The replacement reads the pulse stream on a 48K raster. The decisive check is th
 fall *inside* a scanline. A gradient fails even when both its colours and its frequency are right.
 This models the TAP waveform directly. There is no artificial noise or ROM polling delay.
 
+### Truck pose cache — before drawing the extra four poses
+
+`node --expose-gc scripts/truck-profile.mjs`, Node 24.16.0. Heap figures are V8 estimates for
+retained caches over 40 loads, with bitmap buffers listed separately. Timings are for the built
+truck module, excluding the build itself.
+
+| poses | distinct mask rows | heap | packed bytes | first / warm median |
+|---|---:|---:|---:|---:|
+| original 5 × 5 | 1,901 | 711 KiB | 8,000 | 4.73 / 0.96 ms |
+| shared rows, still 5 × 5 | 234 | 110 KiB | 8,000 | 4.52 / 0.87 ms |
+| shared rows, 9 × 9 | 402 | 219 KiB | 25,920 | 6.90 / 2.23 ms |
+
+The cab never reaches the tyre strip. Sharing identical scanlines and keeping just one contact
+mask per trailer angle made the larger fleet of poses cheaper to retain than the old five.
+A replay of a sharp correction on ice at 85 km/h, 20 tonnes, found 0.017 rad of trailer yaw
+still pointing the old way as lateral velocity reversed. The steady 40 km/h ice limit held.
+
+### Historical queue
+
 State on `main` at `3012ce7` — #76 merged 2026-09-01, package `0.24.0`, **853 tests / 41 files**.
 The three-tier graphics work is landed, and so is everything the audit of it raised except the
 drawings themselves. Older entries below remain the history that explains its constraints; where

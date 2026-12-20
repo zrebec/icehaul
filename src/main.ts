@@ -31,6 +31,7 @@ import {
   sceneryMatrixLayoutFor, sceneryMatrixOptionsFromSearch,
   sceneryPlacementLayoutFor, sceneryPlacementSeedFromSearch,
 } from './render/debug/sceneryMatrix.ts'
+import { drawTruckMatrix } from './render/debug/truckMatrix.ts'
 import { setContourEnabled } from './render/road3d.ts'
 import { renderPendingLampGlow, setGlowSettings } from './render/vehicleGlow.ts'
 import {
@@ -53,7 +54,9 @@ setGlowSettings(glowSettingsFromSearch(window.location.search))
 // ?matrix=1 — the traffic contact sheet, not the game. Renders one static image
 // and stops: no scene manager, no input, no audio, no frame loop. It exists so a
 // renderer change can be judged against identical frames; see AGENTS.md step 0.
-if (isSceneryMatrixRequested(window.location.search)) {
+if (new URLSearchParams(window.location.search).get('truckMatrix') === '1') {
+  drawTruckMatrix(canvas, window.location.search)
+} else if (isSceneryMatrixRequested(window.location.search)) {
   const options = sceneryMatrixOptionsFromSearch(window.location.search)
   const placementSeed = sceneryPlacementSeedFromSearch(window.location.search)
   const layout = placementSeed === undefined
