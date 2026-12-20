@@ -727,31 +727,8 @@ describe('traffic density grows with the distance driven', () => {
     })
 
     it('keeps the roll sequence keyed on the spawn index, not on the distance', () => {
-      // The lock this feature makes tempting to break, in two ways at once.
-      //
-      // Every roll is `hash(idx * k + c + seed)` where `idx` is `_vehicles.length`
-      // and the array is **never pruned**. Denser traffic makes dropping `gone`
-      // vehicles look like an optimisation -- it would restart the counter and
-      // two runs of one seed would stop agreeing. And re-keying any roll off the
-      // spawn distance, which now moves, would reshuffle every vehicle on every
-      // seed. Either shows up here as a different sequence of types.
-      //
-      // A golden list rather than a recomputation: recomputing `hash()` in the
-      // test would only assert that the implementation equals itself.
-      //
-      // ── What this list is not ─────────────────────────────────────────────
-      // It is **not** the sequence the flat-220 m spawner produced. It was,
-      // while the spacing law was the only change — the rolls are keyed on the
-      // index, so moving the spawn points moved nothing about what a vehicle
-      // *is*. The warm-up then changed it for a different and legitimate
-      // reason: the player no longer meets vehicles in spawn order, because the
-      // road already has history and the oncoming ones from it have gone past
-      // before the first frame. Every entry here is same-direction for exactly
-      // that reason.
-      //
-      // What it still locks is the invariant that matters: pruning `_vehicles`
-      // would restart `idx`, and re-keying a roll off the spawn distance would
-      // reshuffle every seed. Either rewrites this line.
+      // Golden sequence after warm-up. Retiring vehicles must never recycle
+      // an index or change which vehicle a given seed will spawn next.
       resetTraffic(42)
       let dist = 0
       const seen = new Map<number, string>()

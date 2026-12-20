@@ -59,7 +59,7 @@ import {
   type Bounds, type OffroadResult,
 } from '../game/offroad.ts'
 import { debugMode, debugWantsCollision, pushDebugBox, setDebugFacts } from '../render/debug/overlay.ts'
-import { trafficClosingPerFrame, trafficSweepDepths } from '../game/collisionSweep.ts'
+import { rearApproach, trafficClosingPerFrame, trafficSweepDepths } from '../game/collisionSweep.ts'
 
 function hash(n: number): number {
   let x = (n + 0x9E3779B9) | 0
@@ -529,6 +529,7 @@ export function createDriveScene(
         // Sweep the gap it just closed instead. Far away, and for anything not
         // approaching, this yields exactly one depth — today's cost.
         const closing = trafficClosingPerFrame(v.speed, tv.speed, tv.dir === 'oncoming', dt)
+        if (rearApproach(tv.dir, tv.distM - v.distance, closing)) continue
         let hit = false
         const sweptDepths = trafficSweepDepths(tv.distM - v.distance, closing)
 
