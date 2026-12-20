@@ -36,6 +36,50 @@ mask per trailer angle made the larger fleet of poses cheaper to retain than the
 A replay of a sharp correction on ice at 85 km/h, 20 tonnes, found 0.017 rad of trailer yaw
 still pointing the old way as lateral velocity reversed. The steady 40 km/h ice limit held.
 
+### Northern Lights road tests — 2026-12-20
+
+Benchmarks from `feat/northern-lights`, based on `9eaf9ee`. The open items about five poses,
+canister placement and per-seed records in the September queue below are resolved. Fox's approved
+plan also settled two decisions that were open in that queue. Density reaches its floor at 5 km,
+and all unused seconds carry forward **without a cap**. The fleet and glow stay closed.
+
+**The old allowance measured an empty road.** With six seconds per kilometre for traffic,
+the driver that stayed in lane timed out between 2,795 and 4,390 m on the six roads. On 42
+alone, more than three minutes went into following a bus at roughly 11 km/h on sand. A second
+problem emerged on allowing passes. A line of cars 10 m apart left no room for a legal return.
+A 40 km/h truck following one and merging ahead of another doing 18 km/h needs at least 32.2 m
+of combined clearance before it even starts to settle. The rolling queue target now leaves 41 m
+at that pace. This concerns the *moving* queue only. It leaves seeded spawn distances alone.
+
+In a diagnostic drive with the new queue, the worst 15 km needed another 759 seconds over
+the old clock, including pickups. That meant at least 50.6 more seconds per kilometre. We used
+60 s/km in total, then removed the test driver's ability to see the next oncoming car or fuel
+stop before it entered the picture. The two tightest checkpoints now have about ten seconds
+in hand. Play those before tightening the clock or turning any surface speed up.
+
+**Measured at 50 ms per tick**, starting in first with the default 20 t. The three bank figures
+are seconds left *before* each new budget. Stopping at a depot and the three-second countdown
+must cost zero ticks of driving. The final column counts paid manoeuvres only.
+
+| route | 15 km time | bank at 5 / 10 / 15 km | cans | points | follow / pass |
+|---|---:|---|---:|---:|---:|
+| 42 | 32m54s | 333 / 367 / 397 | 9 | 3,720 | 6 / 17 |
+| 133104 | 35m27s | 228 / 281 / 134 | 10 | 3,740 | 7 / 18 |
+| 1443866 | 37m00s | **10** / 83 / 205 | 9 | 3,784 | 9 / 15 |
+| 534501 | 34m29s | 221 / 270 / 177 | 9 | 3,732 | 5 / 19 |
+| 1327161 | 34m59s | 45 / **10** / 31 | 10 | 3,490 | 9 / 6 |
+| 52662 | 30m51s | 190 / 284 / 496 | 9 | 3,493 | 4 / 10 |
+
+The 500 m traffic forecast was misleading. Cutting it to 220 m made the driver swing back into
+a slower car, because it assumed the car at the horizon could accelerate freely. Matching the
+next car's actual pace immediately on passing, and cancelling a pass if new headlights appear
+while there's still room, let the same strategy cover all six. The driver still knows exact speeds,
+can use the road model and can react every tick. This is a feasibility check. A human verdict
+on trailer swing, oncoming gaps and the clock is still needed.
+
+The tape can be inspected with `?tape=data`. Use the cold boot to check the pilot and silence as
+well. Both use the same signals. The CRT lines now continue across the whole border.
+
 ### Historical queue
 
 State on `main` at `3012ce7` — #76 merged 2026-09-01, package `0.24.0`, **853 tests / 41 files**.

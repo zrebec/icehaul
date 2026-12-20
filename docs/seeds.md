@@ -35,6 +35,27 @@ The four ice seeds are the survivors of a two-million-seed sweep for 35–60% ic
 with at least 300 m of it in a sharp curve; the full reasoning lives in
 `src/game/seed.ts` beside `ICE_PLAYTEST_SEED`.
 
+## Northern Lights reference drives
+
+For a quick comparison use [42](http://localhost:5174/?seed=42&tape=0).
+[1443866](http://localhost:5174/?seed=1443866&tape=0) tests the first deadline,
+[1327161](http://localhost:5174/?seed=1327161&tape=0) the queue and second deadline.
+[534501](http://localhost:5174/?seed=534501&tape=0) is also the starting point for the
+[practice depot](http://localhost:5174/scripts/qa/depot.html) on the development server.
+
+```bash
+npx vitest run src/game/__tests__/liveTraffic.test.ts --disable-console-intercept
+```
+
+This runs the same driver on 42, 133104, 1443866, 534501, 1327161 and 52662.
+For each delivery the three numbers in brackets give the cans collected,
+seconds carried and tank percentage just before the refill. The log also counts
+paid follows and passes, distinct oncoming vehicles and braking buses. Crossing
+a line happens on the first update that reaches it. The receipt always uses
+the exact distance of the depot, while the odometer includes the rest of that
+update. The [benchmarks](../AGENTS.md#northern-lights-road-tests--2026-12-20)
+describe the conditions of the run.
+
 ## Adding one
 
 Note the seed, what makes it interesting, and how you know. "Felt busy" is a
