@@ -6,6 +6,7 @@ import {
 import { showDelivery } from '../delivery.ts'
 import type { DeliveryReceipt } from '../../game/progress.ts'
 import { createDriveScene } from '../drive.ts'
+import { CRANK_NEEDED_MS } from '../../config.ts'
 import { muteEngine, unmuteEngine } from '../../audio/engine.ts'
 
 const printed = vi.hoisted(() => [] as string[])
@@ -121,6 +122,52 @@ describe('depot stop', () => {
     updateScenes(stack, 16)
     expect(base.update).toHaveBeenCalledExactlyOnceWith(16)
   })
+
+  it.each(['held', 'released', 'blurred', 'new press'] as const)(
+    'tracks the physical clutch through the receipt and countdown when %s', action => {
+      const stack = createSceneManager()
+      const drive = createDriveScene(vi.fn(), 42)
+      pushScene(stack, drive)
+      function step(ms: number) {
+        for (let t = 0; t < ms; t += 50) updateScenes(stack, 50)
+      }
+      try {
+        key('Enter')
+        step(CRANK_NEEDED_MS + 50)
+        key('Enter', 'keyup')
+        key('ArrowUp')
+        step(8000)
+        if (action !== 'new press') {
+          key('Shift')
+          key('d')
+          step(450)
+          key('d', 'keyup')
+          expect(drive.vehicle.clutchIn).toBe(true)
+          expect(drive.vehicle.gear).toBe(2)
+        }
+        const frozen = { ...drive.vehicle }
+        showDelivery(stack, receipt)
+        if (action === 'released') key('Shift', 'keyup')
+        step(1200)
+        key('Enter')
+        step(50)
+        key('Enter', 'keyup')
+        if (action === 'new press') key('Shift')
+        if (action === 'blurred') window.dispatchEvent(new Event('blur'))
+        step(3000)
+        expect(currentScene(stack)).toBe(drive)
+        expect(drive.vehicle).toEqual(frozen)
+        step(50)
+        const pedalDown = action === 'held' || action === 'new press'
+        expect(drive.vehicle.clutchIn).toBe(pedalDown)
+        if (pedalDown) expect(drive.vehicle.lastBite).toBe(0)
+      } finally {
+        key('Shift', 'keyup')
+        key('ArrowUp', 'keyup')
+        drive.onExit?.(null)
+      }
+    },
+  )
 
   it('mutes the engine once, consumes stray pause/quit and accepts fresh gas held during countdown', () => {
     const stack = createSceneManager()

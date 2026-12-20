@@ -173,7 +173,7 @@ export function createDriveScene(
   let shiftUpQueued = false
   let shiftDownQueued = false
   // The clutch is held until release. Track it alongside the shift keys so
-  // the delivery overlay can ignore pedal input while the drive is covered.
+  // menu resets cannot release the pedal and force an unexpected bite.
   let clutchHeld = false
   // ENTER ignition — crank the engine (hold to start). wasStalled tracks audio transition.
   let restartQueued = false
@@ -198,6 +198,10 @@ export function createDriveScene(
   // Only Enter or S starts the game — not Command, not any random key.
   // While playing, A/D queue a gear shift; ENTER cranks a stalled engine.
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    // During a depot stop, the pedal can move even while the vehicle is
+    // frozen. Keep the physical level until keyup or blur. Menu input is
+    // cleared twice during a stop and cannot tell us whether Shift is down.
+    if (e.key === 'Shift' && driveState !== 'waiting' && driveState !== 'confirmQuit') clutchHeld = true
     if (covered) return
     // Checked first: the quit question has to be answerable in every state.
     if (e.key === QUIT_KEY) {
@@ -217,10 +221,6 @@ export function createDriveScene(
       isCranking = true
       return
     }
-    // Tracked before the key-repeat guard: holding SHIFT fires repeats, and an
-    // early return there would leave the clutch stuck out while the player is
-    // very much standing on it.
-    if (e.key === 'Shift') clutchHeld = true
     if (e.repeat) return
     if (e.key === 'a' || e.key === 'A') shiftDownQueued = true
     else if (e.key === 'd' || e.key === 'D') shiftUpQueued = true
@@ -294,7 +294,6 @@ export function createDriveScene(
 
     onResume() {
       covered = false
-      clutchHeld = isHeld('Shift')
       unmuteEngine()
     },
 
