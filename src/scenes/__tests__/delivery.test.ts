@@ -62,6 +62,16 @@ describe('depot stop', () => {
     expect(playPattern).toHaveBeenCalledOnce()
   })
 
+  it('balances the displayed bank and budget to the same rounded second as the HUD', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, { ...receipt, carriedMs: 65800, nextBudgetMs: 501300, timeLeftMs: 567100 })
+    updateScenes(stack, 1200)
+    currentScene(stack)!.render(ctx)
+    expect(printed.join(' ')).toContain('BANK 01:06')
+    expect(printed.join(' ')).toContain('NEXT +08:22')
+    expect(printed.join(' ')).toContain('TIME 09:28')
+  })
+
   it('runs the clock on the overlay alone and gives the exact same scene back after 3, 2, 1', () => {
     const stack = createSceneManager()
     const base = { name: 'drive', update: vi.fn(), render: vi.fn(), onPause: vi.fn(), onResume: vi.fn() }

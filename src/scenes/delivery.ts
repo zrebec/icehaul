@@ -17,9 +17,13 @@ function drawReceipt(ctx: CanvasRenderingContext2D, r: DeliveryReceipt): void {
   reportPanel(ctx, title, r.distanceM / 1000 + ' KM', C.B_YELLOW)
   reportLine(ctx, 18, `LOAD ${r.index}   ${formatClock(r.elapsedMs)}`, '+' + r.points + ' PTS', C.B_YELLOW)
   reportLine(ctx, 19, 'CANS ' + r.canisters, `+${pct(r.fuelAdded)}   TANK ${pct(r.tank)}`, C.B_GREEN)
-  reportLine(ctx, 20, 'BANK ' + formatClock(r.carriedMs), 'NEXT +' + formatClock(r.nextBudgetMs), C.WHITE)
+  // Match the HUD at both ends of the transaction. Rounding each term
+  // separately can leave a one-second discrepancy on the receipt.
+  const bank = Math.ceil(r.carriedMs / 1000) * 1000
+  const total = Math.ceil(r.timeLeftMs / 1000) * 1000
+  reportLine(ctx, 20, 'BANK ' + formatClock(bank), 'NEXT +' + formatClock(total - bank), C.WHITE)
   const depotKm = (r.distanceM + LEG_DISTANCE_M) / 1000
-  reportLine(ctx, 21, 'TIME ' + formatClock(r.timeLeftMs), 'DEPOT ' + depotKm + ' KM', C.B_WHITE)
+  reportLine(ctx, 21, 'TIME ' + formatClock(total), 'DEPOT ' + depotKm + ' KM', C.B_WHITE)
   reportLine(ctx, 23, '< > PICTURE', 'ENTER DRIVE', C.B_CYAN)
 }
 
