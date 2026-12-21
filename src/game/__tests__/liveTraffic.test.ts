@@ -46,6 +46,11 @@ describe('real traffic, driver controls and the scene stack', () => {
       const legs = trip.loads.map(r => r.driving)
       expect(run.driving.topKph).toBe(Math.max(...legs.map(l => l.topKph)))
       expect(run.driving.fuelUsed).toBeCloseTo(legs.reduce((s, l) => s + l.fuelUsed, 0), 9)
+      expect(run.driving.overtakes).toBeGreaterThanOrEqual(run.maneuvers.passes)
+      expect(run.driving.overtakes).toBe(legs.reduce((s, l) => s + l.overtakes, 0))
+      expect(run.driving.riskiest?.distanceM).toBeGreaterThan(0)
+      expect(trip.loads.reduce((s, l) => s + l.maneuvers.passes, 0)).toBe(run.maneuvers.passes)
+      expect(trip.loads.reduce((s, l) => s + l.maneuvers.follows, 0)).toBe(run.maneuvers.follows)
       expect(trip.loads.at(-1)!.run).toEqual(run)
       let totalMs = 0
       let fuelUsed = 0

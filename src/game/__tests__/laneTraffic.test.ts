@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { getVisibleTraffic, resetTraffic, stepFleet, tickTraffic } from '../traffic.ts'
 import { rearApproach } from '../collisionSweep.ts'
+import { createOvertakeLog } from '../overtakes.ts'
 import { createManeuvers, trackManeuvers } from '../maneuvers.ts'
 import { createScore } from '../score.ts'
 import { createVehicle } from '../vehicle.ts'
@@ -104,6 +105,7 @@ describe('merging with a moving follower', () => {
     const fleet = [car]
     const score = createScore()
     const moves = createManeuvers()
+    const overtakes = createOvertakeLog()
     const truck = { ...createVehicle(), distance: 1000 }
     const gap = () => car.distM - truck.distance
     // Supply only the truck's line and pace. The car decides when to
@@ -114,15 +116,16 @@ describe('merging with a moving follower', () => {
       for (let i = 0; i < ticks; i++) {
         truck.distance += speed / 3.6 * 0.05
         stepFleet(fleet, truck.distance, truck.x, speed, 50)
+        overtakes.observe(truck, fleet, false, 50)
         trackManeuvers(moves, score, truck, fleet, false, 50)
       }
     }
     drive(0.45, 36, 20)
-    return { car, fleet, moves, score, gap, drive }
+    return { car, fleet, moves, score, gap, drive, overtakes }
   }
 
   it('lets the same vehicle get back ahead and pays only for the first safe return', () => {
-    const { car, moves, score, gap, drive } = run()
+    const { car, moves, score, gap, drive, overtakes } = run()
     for (let lap = 0; lap < 2; lap++) {
       if (lap) {
         drive(-0.5, 18, 240)
@@ -134,6 +137,7 @@ describe('merging with a moving follower', () => {
       drive(0.45, 36, 20)
       expect(car.forcedBrake).toBe(false)
       expect(moves.stats.passes).toBe(1)
+      expect(overtakes.total().overtakes).toBe(1)
       expect(score.points).toBe(25)
     }
   })
@@ -173,7 +177,7 @@ describe('merging with a moving follower', () => {
   )
 
   it('makes a real follower brake on a cut-in and withholds the bonus after the gap recovers', () => {
-    const { car, moves, score, gap, drive } = run()
+    const { car, moves, score, gap, drive, overtakes } = run()
     drive(-0.5, 72, 70)
     expect(gap()).toBeCloseTo(-5)
     drive(0.45, 18, 4)
@@ -183,6 +187,7 @@ describe('merging with a moving follower', () => {
     drive(0.45, 72, 80)
     expect(gap()).toBeLessThan(-30)
     expect(moves.stats.passes).toBe(0)
+    expect(overtakes.total()).toMatchObject({ overtakes: 1, riskiest: { hazard: { kind: 'brake' } } })
     expect(score.points).toBe(0)
   })
 })

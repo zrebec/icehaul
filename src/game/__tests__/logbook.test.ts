@@ -6,7 +6,7 @@ const key = 'zxkit:iceroads-logbook:default'
 const first: RunStats = {
   seed: 42, distance: 5000.4, deliveries: 1, elapsedMs: 300000,
   canisters: 2, score: 1200, stamps: ['first', 'eco'],
-  driving: { topKph: 70, fuelUsed: 1.32 },
+  driving: { topKph: 70, fuelUsed: 1.32, overtakes: 0, riskiest: null },
   maneuvers: { best: null, passes: 0, follows: 0 },
 }
 

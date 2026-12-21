@@ -47,6 +47,11 @@ function award(m: ManeuverTracker, score: ScoreState, kind: Maneuver): Maneuver 
   return kind
 }
 
+/** Distance required on each side when returning to the right lane. */
+export function mergeClearanceM(followerKph: number): number {
+  return Math.max(TRAFFIC_MIN_FOLLOW_GAP_M, 2 * (followerKph / 3.6))
+}
+
 /** Track one leader from behind. A legal pass must cross it in the left lane
  * and leave both neighbours a gap before crossing back. All gaps are metres,
  * all headways are measured using the following vehicle's speed. */
@@ -69,7 +74,7 @@ export function trackManeuvers(
     }
     if (other.id === m.active?.leader.id) tracked = other
     if (gap > 0 && (!nearest || other.distM < nearest.distM)) nearest = other
-    const safeGap = Math.max(TRAFFIC_MIN_FOLLOW_GAP_M, 2 * (gap > 0 ? mps : other.speed / 3.6))
+    const safeGap = mergeClearanceM(gap > 0 ? v.speed : other.speed)
     if (Math.abs(gap) < safeGap) mergeClear = false
   }
 

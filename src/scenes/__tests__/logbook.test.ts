@@ -14,7 +14,7 @@ vi.mock('../../render/postcards.ts', () => ({
 }))
 const ctx = { fillRect: () => undefined } as unknown as CanvasRenderingContext2D
 const run = {
-  driving: { topKph: 70, fuelUsed: 1.32 },
+  driving: { topKph: 70, fuelUsed: 1.32, overtakes: 0, riskiest: null },
   deliveries: 1, distance: 5200, elapsedMs: 200000, canisters: 2, score: 4200,
   stamps: [], maneuvers: { best: null, passes: 0, follows: 0 }, seed: 42,
 }

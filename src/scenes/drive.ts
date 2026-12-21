@@ -753,8 +753,9 @@ export function createDriveScene(
       }
 
       if (surface === 'ice' && !isOffRoad) iceM += v.distance - previousM
-      const award = trackManeuvers(maneuvers, score, v,
-        getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M, 100), isOffRoad, dt)
+      const nearby = getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M, 100)
+      meter.observe(v, nearby, isOffRoad, dt)
+      const award = trackManeuvers(maneuvers, score, v, nearby, isOffRoad, dt)
       if (award) {
         flash(award === 'pass' ? `CLEAN PASS +${PASS_BONUS}` : `STEADY HAND +${FOLLOW_BONUS}`, 1400)
         if (ctxAudio) beep(660, 75, ctxAudio.currentTime)

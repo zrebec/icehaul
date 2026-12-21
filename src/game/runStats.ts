@@ -1,11 +1,14 @@
 import type { Stamp } from './stamps.ts'
 import type { ManeuverStats } from './maneuvers.ts'
 import type { DeliveryReceipt } from './progress.ts'
+import { createOvertakeLog, type Overtake } from './overtakes.ts'
 
 export interface DrivingStats {
   topKph: number
   /** Actual tank fractions debited by the physics, before any top-up. */
   fuelUsed: number
+  overtakes: number
+  riskiest: Overtake | null
 }
 
 export interface DeliveryReport extends DeliveryReceipt {
@@ -48,13 +51,16 @@ export function createTripMeter() {
   let topKph = 0
   let fuelUsed = 0
   let previous: RunStats | undefined
+  const traffic = createOvertakeLog()
   return {
+    observe: traffic.observe,
     move(speed: number, before: number, after: number) {
       topKph = Math.max(topKph, speed)
       fuelUsed += Math.max(0, before - after)
     },
     total(): DrivingStats {
       return {
+        ...traffic.total(),
         topKph: Math.max(previous?.driving.topKph ?? 0, topKph),
         fuelUsed: (previous?.driving.fuelUsed ?? 0) + fuelUsed,
       }
@@ -62,7 +68,7 @@ export function createTripMeter() {
     finishLeg(receipt: DeliveryReceipt, run: RunStats): DeliveryReport {
       const follows = run.maneuvers.follows - (previous?.maneuvers.follows ?? 0)
       const passes = run.maneuvers.passes - (previous?.maneuvers.passes ?? 0)
-      const driving = { topKph, fuelUsed }
+      const driving = { topKph, fuelUsed, ...traffic.finishLeg() }
       previous = run
       topKph = fuelUsed = 0
       return {

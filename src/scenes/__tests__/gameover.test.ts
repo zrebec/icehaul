@@ -55,7 +55,7 @@ describe('game over — the best-run line', () => {
 
 describe('game over — leaving the screen', () => {
   const STATS: RunSummary = {
-    driving: { topKph: 70, fuelUsed: 1.32 },
+    driving: { topKph: 70, fuelUsed: 1.32, overtakes: 0, riskiest: null },
     stamps: ['first', 'follow'], deliveries: 1, maneuvers: { follows: 1, passes: 0, best: 'follow' },
     distance: 5200, elapsedMs: 480_000, canisters: 3, score: 1500, reason: 'fuel', seed: 42,
   }
