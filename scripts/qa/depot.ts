@@ -14,22 +14,26 @@ import { runTrafficRoute } from './liveDrive.ts'
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const ctx = setupCanvas(canvas, CANVAS_SCALE, GAME_WIDTH, GAME_HEIGHT)
 canvas.style.width = canvas.style.height = ''
-const seed = 534501
+const stop = new URLSearchParams(location.search).get('stop')
+const collision = stop === 'crash'
+const seed = collision ? 128560 : 534501
+const legs = stop === '10' ? 2 : 1
+const target = (legs * 5) + ' KM'
 const volume = loadPrefs(location.search).volume
 pageHeader(ctx, 'DEPOT TEST')
-center(ctx, 'DRIVING TO 5 KM...', 10, C.B_YELLOW)
+center(ctx, collision ? 'DRIVING TO COLLISION...' : 'DRIVING TO ' + target + '...', 10, C.B_YELLOW)
 requestAnimationFrame(() => requestAnimationFrame(prepare))
 
 function prepare(): void {
-  const trip = runTrafficRoute(seed, 1)
+  const trip = runTrafficRoute(seed, legs)
   const { scenes, loads, drive } = trip
-  const receipt = loads[0]
-  if (!receipt) throw new Error(trip.report())
+  const receipt = loads[legs - 1]
+  if (collision ? trip.end?.reason !== 'crash' : !receipt) throw new Error(trip.report())
   resetInput()
-  pageHeader(ctx, 'DEPOT TEST', '5 KM')
+  pageHeader(ctx, 'DEPOT TEST', collision ? 'COLLISION' : target)
   center(ctx, 'SEED ' + seed, 7, C.WHITE)
-  center(ctx, 'PRESS ENTER FOR DELIVERY', 10, C.B_YELLOW)
-  center(ctx, 'TAKE OVER AFTER 3-2-1', 12, C.B_GREEN)
+  center(ctx, collision ? 'PRESS ENTER FOR RESULT' : 'PRESS ENTER FOR DELIVERY', 10, C.B_YELLOW)
+  center(ctx, collision ? 'S SAVES A PICTURE' : 'TAKE OVER AFTER 3-2-1', 12, C.B_GREEN)
   center(ctx, 'PRACTICE ONLY - NO SAVES', 18, C.CYAN)
   drawScanlines(ctx, SCANLINE_ALPHA)
   console.log(trip.report())
@@ -60,7 +64,7 @@ function prepare(): void {
       initAudio(volume)
       resumeAudio()
     }
-    showDelivery(scenes, receipt!)
+    if (receipt) showDelivery(scenes, receipt)
     last = performance.now()
     requestAnimationFrame(frame)
   }
