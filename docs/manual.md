@@ -200,17 +200,50 @@ the bonus. A second pass or following the same vehicle cannot pay again.
 
 ## Delivery, results and logbook
 
-Every 5 km the road, clock and engine sound pause. The receipt shows the
-leg time, points, cans, actual refill and tank level. You get up to half
-a tank. BANK is **all** the unused time. NEXT adds the next budget. The
-bank has no cap. Arrow keys hide or show the receipt. Enter brings back
-the same road for a three-second countdown. Prepare your steering and
-throttle before it ends. Speed, gear and trailer movement carry over.
+Every 5 km the road, clock and engine sound pause. After a short look at the
+full illustration, the screen shows the leg you just drove. **Left** compares
+it with RUN TOTAL, **Right** brings back the full picture. Take as long as
+you want. Only a fresh **Enter** starts the three-second countdown. Prepare
+your steering and throttle while it counts down. The road, speed, gear and
+trailer movement carry over.
 
-A crash, loss of control, empty tank or missed deadline ends the run.
-After the illustration, check the distance you still needed, your best
-move, route record and stamp count. Use the arrows for the stamps, driving
-statistics and full picture. Enter goes back to the menu.
+A crash, loss of control, empty tank or missed deadline ends the run. The
+first page shows your entire drive, including completed loads, your best
+move, route record, stamp count and the distance you still needed. Use the
+arrows for the full illustration, stamps and route details. **Enter** returns
+to the menu. A key held from the road cannot dismiss a result.
+
+### Keep a picture
+
+Press **S** on any report page or its full illustration to download a PNG.
+The image keeps every Spectrum pixel as a 4 × 4 square, with no monitor
+stripes or button hints. Saving leaves the page open. The file name includes
+your seed, distance in metres and the page you chose.
+
+![Second load on route 534501, saved in the game](assets/ice-haul-534501-10000m-receipt.png)
+
+### Read the figures
+
+| On screen | What it counts |
+|---|---|
+| TIME, TOP, AVG | Time at the controls, peak speed and average speed including stops on the road. Pauses, depot visits and the crash animation take no time. |
+| CANS, FUEL USED | Cans collected and the fuel the truck actually burned. 128.8% means one full tank plus 28.8% of another. A refill that overflows the tank adds nothing to consumption. |
+| PASSED | Different vehicles you got past in your direction, including passes that earned no bonus. Each vehicle counts once per run. |
+| CLEAN, FOLLOW | Passes and steady follows that earned the +25 and +20 bonuses. A vehicle you followed for points still counts under PASSED if you later overtake it. |
+| FUEL, TANK | Fuel the depot actually added, up to 50% of a tank, then the amount you take away. |
+| BANK, NEXT, NEXT TIME | All the seconds you saved, the new budget and their sum. There is no cap on the bank. |
+
+**RISKIEST PASS** identifies the vehicle and the kilometre where you drew
+level. ONCOMING gives the least time left at the combined closing speed.
+FRONT GAP and REAR GAP show the room available when you moved back over.
+The game compares each margin with the two-second target, using a minimum
+gap of 10 m for a merge. Falling below the target or using the shoulder
+earns TIGHT. Less than half the margin or forcing emergency braking earns
+DANGER. CLEAR means the measured margins held. The rating never changes
+your score. If a pass spans a depot, the saved leg reflects the crossing and
+the run can still record a risky return after the countdown.
+
+### The logbook
 
 Open LOGBOOK and turn the pages with Left/Right. The album and route list
 scroll with Up/Down. Press Enter to open an unlocked picture. Use Left/Right

@@ -38,9 +38,11 @@ in the right lane. The fourth, marked `F!`, takes you towards the shoulder or
 across the centre line. The depot adds up to 50% fuel, 500 points and the next
 leg's time. Every unused second carries forward.
 
-The picture and receipt wait for you. Use the arrows to see the picture again.
-Press Enter to return to the same road. During **3, 2, 1** you can already hold
-the throttle and steering. The speed, gear, trailer and traffic resume together.
+The [leg report](docs/manual.md#delivery-results-and-logbook) shows your time,
+top and average speeds, fuel used, cans, overtakes and closest call. Press Left
+for the whole run or Right for the picture. **S** saves a clean 1024 × 768 PNG.
+Only a fresh **Enter** returns you to the road. During **3, 2, 1** you can already
+hold the throttle and steering. The speed, gear, trailer and traffic resume together.
 
 ## Controls
 
@@ -52,6 +54,8 @@ the throttle and steering. The speed, gear, trailer and traffic resume together.
 | **Shift** | Hold the clutch during a gear change, release to engage |
 | D / A | Shift up / down (only while the clutch is held) |
 | Enter | Confirm on the title screen · crank the engine · restart after a stall |
+| S | On a result or its illustration, save the current page as a PNG |
+| Enter at a result | After a delivery, begin the countdown. After a loss, return to the menu |
 | P | Pause / unpause |
 | ESC | End the run and go back to the title screen. While driving it asks first: ESC again ends, any other key carries on. The score is kept like any other run's |
 | W | Debug: cycle gross weight 10 → 20 → 30 t |
@@ -161,8 +165,12 @@ alone run `npx vitest run src/game/__tests__/liveTraffic.test.ts --disable-conso
 These runs use keyboard events, the normal collision tests and the depot scene stack.
 
 With `npm run dev` running, the [practice depot](http://localhost:5174/scripts/qa/depot.html)
-drives the first 5 km and hands you the controls without writing records. The
-browser checks use Puppeteer and accept `ICEROADS_URL` to select another server.
+drives the first 5 km and hands you the controls without writing records.
+Try the [second depot](http://localhost:5174/scripts/qa/depot.html?stop=10)
+to compare both totals or [a collision](http://localhost:5174/scripts/qa/depot.html?stop=crash)
+to inspect the final result. Press Enter when the driver is ready. The browser
+checks use Puppeteer and accept `ICEROADS_URL` to select another server.
+The [105 km drive](docs/seeds.md#the-100-km-picture) runs separately.
 
 ```bash
 node scripts/tape-check.mjs       # full playback, or --quick for pilot, data and skip
@@ -170,6 +178,7 @@ node scripts/clash-check.mjs      # menu, road guide and all five logbook pages
 node scripts/postcard-check.mjs   # every pixel of every postcard
 node scripts/journey-check.mjs --records  # drive, crash, reload, album and storage failures
 node scripts/depot-check.mjs      # dev server only, delivery and countdown
+node scripts/report-check.mjs     # dev server only, second depot, collision and PNGs
 ```
 
 ## Project structure
@@ -190,6 +199,8 @@ src/
     intro.ts           title, options and controls
     logbook.ts         driver, stamps, gallery, routes and scores
     delivery.ts        receipt and countdown above the frozen road
+    report.ts          shared controls and PNG downloads
+    drivingReport.ts   leg and run figures against a strip of the earned picture
     drive.ts           main driving scene
     gameover.ts        results screen, including the route the run was driven on
   game/
@@ -198,6 +209,7 @@ src/
     braking.ts         speed restrictions and mixed-surface stopping distance
     progress.ts        one settlement for fuel, score, deadline and delivery
     maneuvers.ts       one traffic reward per identity
+    overtakes.ts       vehicles passed, oncoming time and merge gaps
     logbook.ts         local statistics, route records and unlocks
     postcards.ts       milestone cycle and ending catalogue
     stamps.ts          stamp goals and awards
