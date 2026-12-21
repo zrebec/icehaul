@@ -42,6 +42,22 @@ describe('real traffic, driver controls and the scene stack', () => {
       expect(trip.buses).toBeGreaterThan(0)
       expect(trip.drive.stats.maneuvers.passes).toBeGreaterThan(0)
       expect(trip.drive.stats.maneuvers.follows).toBeGreaterThan(0)
+      const run = trip.drive.stats
+      const legs = trip.loads.map(r => r.driving)
+      expect(run.driving.topKph).toBe(Math.max(...legs.map(l => l.topKph)))
+      expect(run.driving.fuelUsed).toBeCloseTo(legs.reduce((s, l) => s + l.fuelUsed, 0), 9)
+      expect(trip.loads.at(-1)!.run).toEqual(run)
+      let totalMs = 0
+      let fuelUsed = 0
+      for (const [i, receipt] of trip.loads.entries()) {
+        totalMs += receipt.elapsedMs
+        fuelUsed += receipt.driving.fuelUsed
+        expect(receipt.driving.topKph).toBeGreaterThan(10)
+        expect(receipt.driving.fuelUsed).toBeGreaterThan(1.09)
+        expect(receipt.run.deliveries).toBe(i + 1)
+        expect(receipt.run.elapsedMs).toBe(totalMs)
+        expect(receipt.run.driving.fuelUsed).toBeCloseTo(fuelUsed, 9)
+      }
       expect(trip.resumes).toBe(2)
     } finally { trip.dispose() }
   })

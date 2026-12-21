@@ -1,18 +1,18 @@
-/**
- * What one run was worth, in the numbers a player can act on next time.
- *
- * The game-over screen used to print distance and time, which say *what
- * happened* without saying *how it went*. Average speed is the one derived
- * number that turns a run into feedback: 5 km in 8 minutes is 38 km/h, and a
- * player who reads 24 knows the ice cost them the delivery long before the clock
- * did. Canisters say the same thing about the other resource.
- *
- * The logbook and results use the same calculations, including a start-line
- * exit with zero elapsed time and a run that spans multiple hours.
- */
-
 import type { Stamp } from './stamps.ts'
 import type { ManeuverStats } from './maneuvers.ts'
+import type { DeliveryReceipt } from './progress.ts'
+
+export interface DrivingStats {
+  topKph: number
+  /** Actual tank fractions debited by the physics, before any top-up. */
+  fuelUsed: number
+}
+
+export interface DeliveryReport extends DeliveryReceipt {
+  driving: DrivingStats
+  maneuvers: ManeuverStats
+  run: RunStats
+}
 
 /** Snapshot at a delivery or the end of the run. */
 export interface RunStats {
@@ -24,6 +24,7 @@ export interface RunStats {
   /** Fuel canisters picked up across the whole run. */
   canisters: number
   deliveries: number
+  driving: DrivingStats
   maneuvers: ManeuverStats
   score: number
   stamps: Stamp[]
@@ -37,6 +38,39 @@ export interface RunStats {
 
 export interface RunSummary extends RunStats {
   reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'
+}
+
+/**
+ * Record the tick that crossed the line (or hit something) before anything
+ * refills the tank. Keep snapshots independent of the next five kilometres.
+ */
+export function createTripMeter() {
+  let topKph = 0
+  let fuelUsed = 0
+  let previous: RunStats | undefined
+  return {
+    move(speed: number, before: number, after: number) {
+      topKph = Math.max(topKph, speed)
+      fuelUsed += Math.max(0, before - after)
+    },
+    total(): DrivingStats {
+      return {
+        topKph: Math.max(previous?.driving.topKph ?? 0, topKph),
+        fuelUsed: (previous?.driving.fuelUsed ?? 0) + fuelUsed,
+      }
+    },
+    finishLeg(receipt: DeliveryReceipt, run: RunStats): DeliveryReport {
+      const follows = run.maneuvers.follows - (previous?.maneuvers.follows ?? 0)
+      const passes = run.maneuvers.passes - (previous?.maneuvers.passes ?? 0)
+      const driving = { topKph, fuelUsed }
+      previous = run
+      topKph = fuelUsed = 0
+      return {
+        ...receipt, driving, run,
+        maneuvers: { follows, passes, best: passes ? 'pass' : follows ? 'follow' : null },
+      }
+    },
+  }
 }
 
 /**

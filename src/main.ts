@@ -146,9 +146,9 @@ function bootGame(): void {
       // ESC asked to go back to the menu, and the menu shows the best run.
       if (stats.reason === 'quit') showMenu()
       else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu, route))
-    }, gameSeed, (receipt, stats) => {
-      save(stats)
-      showDelivery(scenes, receipt)
+    }, gameSeed, report => {
+      save(report.run)
+      showDelivery(scenes, report)
     })
     replaceScene(scenes, drive)
   }

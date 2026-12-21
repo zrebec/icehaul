@@ -53,9 +53,9 @@ import {
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
 import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
-import { createProgress, advanceProgress, type DeliveryReceipt } from '../game/progress.ts'
+import { createProgress, advanceProgress } from '../game/progress.ts'
 import { earnedStamps } from '../game/stamps.ts'
-import type { RunStats, RunSummary } from '../game/runStats.ts'
+import { createTripMeter, type DeliveryReport, type RunStats, type RunSummary } from '../game/runStats.ts'
 import {
   aabbOverlap, checkTruckOffroad, checkTruckTrafficCollision, pixelMaskBounds, rasterBounds,
   type Bounds, type OffroadResult,
@@ -127,7 +127,7 @@ export interface DriveScene extends Scene {
 export function createDriveScene(
   onRunEnd: (stats: RunSummary) => void,
   gameSeed: number,
-  onDelivery?: (receipt: DeliveryReceipt, stats: RunStats) => void,
+  onDelivery?: (report: DeliveryReport) => void,
 ): DriveScene {
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
@@ -253,6 +253,7 @@ export function createDriveScene(
     gripAt: (d) => getGripAt(d),
     curvatureAt: (d) => getCurvatureAt(d),
   }
+  const meter = createTripMeter()
   const maneuvers = createManeuvers()
   const progress = createProgress(gameSeed, road)
   const { mission, score } = progress
@@ -262,6 +263,7 @@ export function createDriveScene(
     distance: v.distance,
     elapsedMs,
     canisters: progress.canisters,
+    driving: meter.total(),
     deliveries: mission.deliveryCount,
     maneuvers: { ...maneuvers.stats },
     score: score.points,
@@ -437,6 +439,7 @@ export function createDriveScene(
       braking = input.brake
       const gearBefore = v.gear
 
+      const fuelBefore = v.fuel
       const previousM = v.distance
       const surface: Surface = getSurfaceAt(v.distance)
       const grip = getGripAt(v.distance)
@@ -445,6 +448,7 @@ export function createDriveScene(
       const curvature = getCurvatureAt(v.distance)
       tickVehicle(v, input, surface, grip, accel, dt, curvature,
         lastOffroad.severity, offroadReturnDir, weightT)
+      meter.move(v.speed, fuelBefore, v.fuel)
       // Resolve this frame's geometry after integration so the truck drawn,
       // both collision masks, the lights and the wheel spray agree.
       updatePlayerTruckArticulation(truckArticulation, v, dt)
@@ -767,7 +771,8 @@ export function createDriveScene(
 
       if (delivered) {
         fewestCans = Math.min(fewestCans, delivered.canisters)
-        onDelivery?.(delivered, snapshot())
+        const report = meter.finishLeg(delivered, snapshot())
+        onDelivery?.(report)
         return
       }
 

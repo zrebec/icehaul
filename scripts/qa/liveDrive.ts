@@ -6,15 +6,14 @@ import { createDriveScene } from '../../src/scenes/drive.ts'
 import { showDelivery } from '../../src/scenes/delivery.ts'
 import { getVisibleTraffic } from '../../src/game/traffic.ts'
 import { getVisibleCanisters } from '../../src/game/canisters.ts'
-import type { RunSummary } from '../../src/game/runStats.ts'
-import type { DeliveryReceipt } from '../../src/game/progress.ts'
+import type { DeliveryReport, RunSummary } from '../../src/game/runStats.ts'
 import { createDriver, hold, STEP_MS } from './driver.ts'
 
 /** Stop at the final handover, so a browser can take over from this exact tick. */
 export function runTrafficRoute(seed: number, legs: number) {
   const scenes = createSceneManager()
   const driver = createDriver()
-  const loads: DeliveryReceipt[] = []
+  const loads: DeliveryReport[] = []
   let end: RunSummary | null = null
   let resumes = 0
   initInput()
