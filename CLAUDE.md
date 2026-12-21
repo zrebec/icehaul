@@ -103,6 +103,13 @@ GitHub repo: `zrebec/icehaul`. Built on **[zx-kit](https://github.com/zrebec/zx-
   then pops back to the same drive. Only the top scene updates. Skip lower
   renders, debug and deferred glow when a full-screen postcard covers the road.
   A loss replaces the drive with results. Escape-confirmed quit returns to the menu.
+- Sample the truck's peak speed and fuel debit immediately after integration.
+  Observe overtakes only after surviving collision checks. Keep the vehicle count
+  independent of the scoring tracker. The trip meter closes each leg against
+  the same run snapshot the logbook receives.
+- On both depot and loss screens, only a new Enter can leave the report. The S
+  key redraws the current page offscreen at 4× for download, omitting the control
+  hints. Do not copy the scanline-filtered display into the exported picture.
 - Use the existing zx-kit profiles. `iceroads-prefs` owns the three settings,
   `iceroads-logbook` owns the album, stamps, cumulative metrics and per-seed bests.
   One `startRun()` callback handles both delivery and final snapshots by delta.
@@ -123,6 +130,8 @@ src/
     intro.ts              title, controls, road guide and options
     logbook.ts            driver profile, stamps, gallery, routes and scores
     delivery.ts           depot receipt and return countdown
+    report.ts             report navigation and PNG export
+    drivingReport.ts      photo framing, driving figures and closest pass
     drive.ts              simulation and production render composition
     gameover.ts           results and route identity
   game/
@@ -130,6 +139,7 @@ src/
     braking.ts            mixed-surface advisory braking distance
     progress.ts           pickups, mileage, timer and delivery settlement
     maneuvers.ts          one follow or pass award per vehicle
+    overtakes.ts          unique vehicles passed and the smallest safety margin
     logbook.ts            versioned statistics, stamps and album
     road.ts               deterministic surfaces and curvature
     roadside.ts           pure seeded bands/clusters, lamps and signs
@@ -199,6 +209,7 @@ node scripts/tape-check.mjs                # cold boot and original picture
 node scripts/clash-check.mjs               # menu and profile pages
 node scripts/postcard-check.mjs            # native gallery round trip
 node scripts/depot-check.mjs               # dev only, live handover
+node scripts/report-check.mjs              # dev only, 10 km, crash and PNGs
 node scripts/journey-check.mjs --records   # damaged and inaccessible saves
 node scripts/screenshot.mjs out.png        # headless capture of canvas bitmap (dev server must be running)
 node scripts/drive-shot.mjs out.png 8      # starts the engine, drives, asserts the truck actually moved

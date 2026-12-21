@@ -23,6 +23,15 @@ Aktuálne hodnoty sú v [manuáli](manual.md). Výsledky jázd sú pri [referen�
 - `maneuvers.ts` sleduje identitu vedúceho vozidla až po návrat do pravého
   pruhu. Smerodajný je aj odstup od auta, za ktoré sa hráč zaraďuje.
   `traffic.ts` brzdí za hráčom podľa jeho polohy a chráni ho pred nárazom zozadu.
+- `overtakes.ts` zapisuje aj predbehnutia bez bodov. Počíta rôzne vozidlá
+  v rovnakom smere, ktoré sa počas pohybu kamióna dostali spredu zaň.
+  Pri jazde v protismere meria čas do stretnutia, pri návrate odstup od
+  oboch susedných áut. Ak sa vodič zaraďuje až po odovzdaní zásielky,
+  výsledok predchádzajúcej etapy ostáva zachovaný.
+- `runStats.ts` sčíta skutočné úbytky paliva pred každým doplnením.
+  Príklad z trasy 534501 po 5 km ukazuje spotrebu 128,8 % nádrže.
+  Rozdiel medzi plnou nádržou na štarte a 97 % pri odchode z depa
+  by väčšinu tejto spotreby skryl.
 - `progress.ts` spracuje jeden prejazd až po kolíziách. Palivo sa počíta
   z prejdenej vzdialenosti aj pri vypnutom motore. Hranica etapy je vždy
   násobkom 5 000 m. Odmenu a stav nádrže preberie obrazovka odovzdania zo
