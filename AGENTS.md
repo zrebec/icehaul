@@ -7,6 +7,27 @@ this file records decisions, benchmarks and open questions. Do not duplicate con
 
 ## Where to pick up
 
+### Holding a result — 2026-12-21
+
+Fox missed being able to photograph the end of a run. The same moment matters after **every**
+5 km. A held key, F, a stray shift or the crash input must never take the report away. Check a
+fresh Enter after the reveal and a PNG saved while the truck is still stopped.
+
+The two kinds of passing statistics answer different questions. On 534501 at 5 km the reference
+driver passed 14 vehicles and earned two clean passes and one steady follow. At 10 km it had
+passed another 27 and earned another eight clean passes. The second receipt must show three
+cans and the whole run six. The collision on 128560 at 589 completed metres shows why a count
+and a score need to stay separate. One vehicle was overtaken and the oncoming margin fell to
+0.2 s, with no clean pass awarded.
+
+**Long run.** With the same controls, tick and weight as the six road tests, 1256032 made 21
+deliveries in 15,480.55 seconds of driving. Chrome and Vitest both reached 105 km with 66 cans,
+26,752 points, 47 paid follows, 152 paid passes and every stamp. Chrome measured 660 distinct
+vehicles passed, a peak of 82.855 km/h and 25.67892 tanks used. It awarded ICE ROAD LEGEND
+at 100 km and LAST BEND at 105 km. This was a route selected for favourable terrain. The same
+driver on 58456 timed out at 89,987.927 m, leaving 13 whole metres to display and 17 completed
+loads in the logbook. Use the six shorter routes for balance decisions.
+
 ### Northern Lights playtest — 2026-12-20
 
 Fox rejected the first tape border (`fc83360`). *„Tu sa iba strieda modrá a žltá ale to vôbec
