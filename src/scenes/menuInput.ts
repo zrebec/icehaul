@@ -28,10 +28,9 @@ export function createMenuInput() {
     },
     read(dt: number) {
       const dir = tickMovement(dt)
-      const confirm = consumeFlag() || enter
-      const back = escape
+      const pressed = { dir, enter, confirm: consumeFlag() || enter, back: escape, key: consumeAnyKey() }
       enter = escape = false
-      return { dir, confirm, back, key: consumeAnyKey() }
+      return pressed
     },
     close() {
       window.removeEventListener('keydown', keydown)

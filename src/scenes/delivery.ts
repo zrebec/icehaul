@@ -7,8 +7,7 @@ import { deliveryCard, POSTCARDS } from '../game/postcards.ts'
 import type { DeliveryReceipt } from '../game/progress.ts'
 import { formatClock } from '../game/runStats.ts'
 import { drawPostcard } from '../render/postcards.ts'
-import { createMenuInput } from './menuInput.ts'
-import { reportLine, reportPanel } from './report.ts'
+import { createReportPages, reportLine, reportPanel } from './report.ts'
 
 const REVEAL_MS = 1100
 const pct = (amount: number) => Math.round(amount * 100) + '%'
@@ -62,13 +61,13 @@ function countdown(scenes: SceneManager): Scene {
 }
 
 export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): void {
-  let elapsed = 0
-  const input = createMenuInput()
-  let picture = false
+  const pages = createReportPages(['RECEIPT', 'PICTURE'], REVEAL_MS, () => {
+    replaceScene(scenes, countdown(scenes))
+  })
   pushScene(scenes, {
     name: 'delivery',
     onEnter() {
-      input.open(true)
+      pages.open()
       playPattern([
         { freq: 523, dur: 80 }, { freq: 0, dur: 20 },
         { freq: 659, dur: 80 }, { freq: 0, dur: 20 },
@@ -76,17 +75,11 @@ export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): vo
         { freq: 1047, dur: 240 },
       ])
     },
-    update(dt) {
-      elapsed += dt
-      const { dir, confirm, key } = input.read(dt)
-      if (elapsed < REVEAL_MS) return
-      if (confirm) replaceScene(scenes, countdown(scenes))
-      else if (key && dir) picture = !picture
-    },
-    onExit: input.close,
+    update: pages.update,
+    onExit: pages.close,
     render(ctx) {
       drawPostcard(ctx, deliveryCard(receipt.index))
-      if (elapsed >= REVEAL_MS && !picture) drawReceipt(ctx, receipt)
+      if (pages.current === 'RECEIPT') drawReceipt(ctx, receipt)
     },
   })
 }

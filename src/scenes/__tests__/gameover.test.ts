@@ -70,17 +70,36 @@ describe('game over — leaving the screen', () => {
     expect(onContinue).not.toHaveBeenCalled()
   })
 
-  it('continues on the first key after the guard, and only once', () => {
-    const onContinue = vi.fn()
-    const scene = createGameOverScene(STATS, OUTCOME, onContinue)
-
-    scene.update(1600)
-    input.anyKey = true
-    scene.update(16)
-    input.anyKey = true
-    scene.update(16)
-    expect(onContinue).toHaveBeenCalledOnce()
-  })
+  it.each(['crash', 'offroad', 'timeout', 'fuel'] as const)(
+    'holds %s results indefinitely until a fresh Enter, even across a slow reveal frame', reason => {
+      const onContinue = vi.fn()
+      const scene = createGameOverScene({ ...STATS, reason }, OUTCOME, onContinue)
+      const enter = (repeat = false) => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat }))
+      scene.onEnter?.(null)
+      try {
+        scene.update(1490)
+        enter()
+        input.anyKey = true
+        scene.update(50)
+        enter(true)
+        scene.update(60000)
+        expect(onContinue).not.toHaveBeenCalled()
+        for (const key of [' ', 'a', 'd', 'f', 'Escape', 'p', 'Shift']) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+          input.anyKey = true
+          scene.update(16)
+        }
+        expect(onContinue).not.toHaveBeenCalled()
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
+        enter()
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' }))
+        scene.update(16)
+        enter()
+        scene.update(16)
+        expect(onContinue).toHaveBeenCalledOnce()
+      } finally { scene.onExit?.(null) }
+    },
+  )
 
   it('reveals the intact picture, then shows the gap, route best, maneuver and earned stamps', () => {
     const onContinue = vi.fn()

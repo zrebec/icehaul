@@ -78,6 +78,30 @@ describe('depot stop', () => {
     expect(currentScene(stack)?.name).toBe('countdown')
   })
 
+  it('keeps the truck parked for screenshots until a new Enter, even if F confirms menus', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, receipt)
+    const stop = currentScene(stack)!
+    try {
+      updateScenes(stack, 1090)
+      key('Enter')
+      updateScenes(stack, 50)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }))
+      updateScenes(stack, 60000)
+      expect(currentScene(stack)).toBe(stop)
+      key('Enter', 'keyup')
+      for (const button of [' ', 'f', 'Escape', 'Shift', 'a', 'p', 'ArrowRight', 'F']) {
+        key(button)
+        key(button, 'keyup')
+        updateScenes(stack, 16)
+        expect(currentScene(stack)).toBe(stop)
+      }
+      key('Enter')
+      updateScenes(stack, 16)
+      expect(currentScene(stack)?.name).toBe('countdown')
+    } finally { currentScene(stack)?.onExit?.(null) }
+  })
+
   it('balances the displayed bank and budget to the same rounded second as the HUD', () => {
     const stack = createSceneManager()
     showDelivery(stack, { ...receipt, carriedMs: 65800, nextBudgetMs: 501300, timeLeftMs: 567100 })

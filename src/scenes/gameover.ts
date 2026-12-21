@@ -1,11 +1,11 @@
-import { C, consumeAnyKey, resetInput, tickMovement, type Scene } from 'zx-kit'
+import { C, type Scene } from 'zx-kit'
 import { FOLLOW_BONUS, LEG_DISTANCE_M, PASS_BONUS } from '../config.ts'
 import { STAMPS } from '../game/stamps.ts'
 import { endingCard, POSTCARDS } from '../game/postcards.ts'
 import type { RouteRecord } from '../game/logbook.ts'
 import { drawPostcard } from '../render/postcards.ts'
 import { center } from './menuScreen.ts'
-import { reportLine, reportPanel } from './report.ts'
+import { createReportPages, reportLine, reportPanel } from './report.ts'
 import { averageSpeedKph, formatClock, type RunSummary } from '../game/runStats.ts'
 import { formatSeedRoute } from '../game/seed.ts'
 import type { RecordOutcome } from '../game/hiscore.ts'
@@ -66,34 +66,20 @@ export function createGameOverScene(
   onContinue: () => void,
   route: RouteRecord = { best: stats.score, newBest: false },
 ): Scene {
-  resetInput()
   const card = endingCard(stats.reason)
   const title = stats.reason === 'crash' ? 'COLLISION' : card ? POSTCARDS[card].title : 'RUN ENDED'
   const distance = (Math.floor(stats.distance) / 1000).toFixed(3) + ' KM'
-  let elapsed = 0
-  let page = 0
-  let continued = false
+  const pages = createReportPages(PAGES, GUARD_MS, onContinue)
 
   return {
     name: 'gameover',
-    update(dt) {
-      elapsed += dt
-      const dir = tickMovement(dt)
-      const key = consumeAnyKey()
-      if (continued || elapsed < GUARD_MS || !key) return
-      if (dir) {
-        const step = dir === 'left' || dir === 'up' ? -1 : 1
-        page = (page + step + PAGES.length) % PAGES.length
-        return
-      }
-      continued = true
-      onContinue()
-    },
-    onExit: resetInput,
+    onEnter: pages.open,
+    update: pages.update,
+    onExit: pages.close,
     render(ctx) {
       if (card) drawPostcard(ctx, card)
-      const current = PAGES[page]
-      if (elapsed < GUARD_MS || current === 'PICTURE') return
+      const current = pages.current
+      if (!current || current === 'PICTURE') return
       reportPanel(ctx, title, distance, C.B_RED)
       switch (current) {
         case 'RESULT': result(ctx, stats, route); break
