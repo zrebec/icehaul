@@ -20,7 +20,6 @@ export function bestLine(outcome: RecordOutcome): string | null {
   return `BEST: ${outcome.best.score}  SEED ${outcome.best.seed}`
 }
 
-
 const PAGES = ['RESULT', 'STAMPS', 'DETAILS', 'PICTURE'] as const
 const GUARD_MS = 1500
 
@@ -69,15 +68,10 @@ export function createGameOverScene(
   const card = endingCard(stats.reason)
   const title = stats.reason === 'crash' ? 'COLLISION' : card ? POSTCARDS[card].title : 'RUN ENDED'
   const distance = (Math.floor(stats.distance) / 1000).toFixed(3) + ' KM'
-  const pages = createReportPages(PAGES, GUARD_MS, onContinue)
-
-  return {
-    name: 'gameover',
-    onEnter: pages.open,
-    update: pages.update,
-    onExit: pages.close,
-    render(ctx) {
-      const current = pages.current
+  const pages = createReportPages({
+    pages: PAGES, revealMs: GUARD_MS, seed: stats.seed, distanceM: stats.distance,
+    advance: onContinue,
+    draw(ctx, current) {
       if (card) drawReportArt(ctx, card, current === 'RESULT')
       if (!current || current === 'PICTURE') return
       reportPanel(ctx, title, distance, C.B_RED)
@@ -87,5 +81,12 @@ export function createGameOverScene(
         case 'DETAILS': details(ctx, stats, outcome)
       }
     },
+  })
+  return {
+    name: 'gameover',
+    onEnter: pages.open,
+    update: pages.update,
+    onExit: pages.close,
+    render: pages.render,
   }
 }

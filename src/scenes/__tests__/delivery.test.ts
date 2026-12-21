@@ -112,6 +112,57 @@ describe('depot stop', () => {
     } finally { stop.onExit?.(null) }
   })
 
+  it('exports only the requested page as a PNG and keeps the report open', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, receipt)
+    const stop = currentScene(stack)!
+    const files: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      files.push(this.download)
+      expect(this.href).toBe('data:image/png;base64,QQ==')
+    })
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,QQ==')
+    const tap = (button: string) => {
+      key(button)
+      key(button, 'keyup')
+      updateScenes(stack, 16)
+    }
+    try {
+      tap('s')
+      updateScenes(stack, 1500)
+      for (const modifier of ['metaKey', 'ctrlKey', 'altKey', 'shiftKey', 'repeat']) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', [modifier]: true }))
+      }
+      expect(files).toHaveLength(0)
+      tap('s')
+      expect(printed.join(' ')).toContain('TOP 109 KM/H')
+      expect(printed.join(' ')).toContain('ICE HAUL')
+      tap('ArrowLeft')
+      tap('s')
+      expect(printed.join(' ')).toContain('RUN TOTAL')
+      tap('ArrowLeft')
+      printed.length = 0
+      tap('s')
+      expect(printed).toEqual([])
+      expect(files).toEqual([
+        'ice-haul-534501-55000m-receipt.png',
+        'ice-haul-534501-55000m-total.png',
+        'ice-haul-534501-55000m-picture.png',
+      ])
+      expect(currentScene(stack)).toBe(stop)
+      tap('Enter')
+      tap('s')
+      expect(files).toHaveLength(3)
+      expect(currentScene(stack)?.name).toBe('countdown')
+    } finally {
+      click.mockRestore()
+      getContext.mockRestore()
+      encode.mockRestore()
+      currentScene(stack)?.onExit?.(null)
+    }
+  })
+
   it('consumes an early tap and accepts a fresh Enter even if released between frames', () => {
     const stack = createSceneManager()
     showDelivery(stack, receipt)

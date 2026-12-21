@@ -70,8 +70,15 @@ function countdown(scenes: SceneManager): Scene {
 }
 
 export function showDelivery(scenes: SceneManager, receipt: DeliveryReport): void {
-  const pages = createReportPages(['RECEIPT', 'PICTURE', 'TOTAL'], REVEAL_MS, () => {
-    replaceScene(scenes, countdown(scenes))
+  const pages = createReportPages({
+    pages: ['RECEIPT', 'PICTURE', 'TOTAL'], revealMs: REVEAL_MS,
+    seed: receipt.run.seed, distanceM: receipt.distanceM,
+    advance() { replaceScene(scenes, countdown(scenes)) },
+    draw(ctx, current) {
+      const report = current === 'RECEIPT' || current === 'TOTAL'
+      drawReportArt(ctx, deliveryCard(receipt.index), report)
+      if (report) drawReceipt(ctx, receipt, current === 'TOTAL')
+    },
   })
   pushScene(scenes, {
     name: 'delivery',
@@ -86,11 +93,6 @@ export function showDelivery(scenes: SceneManager, receipt: DeliveryReport): voi
     },
     update: pages.update,
     onExit: pages.close,
-    render(ctx) {
-      const current = pages.current
-      const report = current === 'RECEIPT' || current === 'TOTAL'
-      drawReportArt(ctx, deliveryCard(receipt.index), report)
-      if (report) drawReceipt(ctx, receipt, current === 'TOTAL')
-    },
+    render: pages.render,
   })
 }
