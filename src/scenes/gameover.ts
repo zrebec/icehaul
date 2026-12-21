@@ -3,10 +3,10 @@ import { FOLLOW_BONUS, LEG_DISTANCE_M, PASS_BONUS } from '../config.ts'
 import { STAMPS } from '../game/stamps.ts'
 import { endingCard, POSTCARDS } from '../game/postcards.ts'
 import type { RouteRecord } from '../game/logbook.ts'
-import { drawPostcard } from '../render/postcards.ts'
+import { drawFigures, drawReportArt } from './drivingReport.ts'
 import { center } from './menuScreen.ts'
 import { createReportPages, reportLine, reportPanel } from './report.ts'
-import { averageSpeedKph, formatClock, type RunSummary } from '../game/runStats.ts'
+import { averageSpeedKph, type RunSummary } from '../game/runStats.ts'
 import { formatSeedRoute } from '../game/seed.ts'
 import type { RecordOutcome } from '../game/hiscore.ts'
 
@@ -32,11 +32,11 @@ function result(ctx: CanvasRenderingContext2D, run: RunSummary, record: RouteRec
   const move = run.maneuvers.best
   const award = move === 'pass' ? 'CLEAN PASS +' + PASS_BONUS
     : move === 'follow' ? 'STEADY HAND +' + FOLLOW_BONUS : '---'
-  reportLine(ctx, 18, loads, `${gap} M TO ${next / 1000} KM`, C.B_YELLOW)
-  reportLine(ctx, 19, 'SCORE ' + run.score, (record.newBest ? 'NEW BEST ' : 'ROUTE BEST ') + record.best, C.B_WHITE)
-  reportLine(ctx, 20, 'BEST MOVE', award, C.B_GREEN)
-  reportLine(ctx, 21, 'STAMPS ' + run.stamps.length, formatClock(run.elapsedMs), C.WHITE)
-  reportLine(ctx, 23, '< > STAMPS', 'ENTER MENU', C.B_CYAN)
+  drawFigures(ctx, loads, run.seed, run, run.distance, 'SCORE ' + run.score)
+  reportLine(ctx, 18, 'STAMPS ' + run.stamps.length, `${gap} M TO ${next / 1000} KM`, C.B_YELLOW)
+  reportLine(ctx, 19, 'BEST MOVE', award, C.B_GREEN)
+  reportLine(ctx, 20, record.newBest ? 'NEW ROUTE BEST' : 'ROUTE BEST', String(record.best), C.B_WHITE)
+  reportLine(ctx, 23, '< PIC  STAMPS >', 'ENTER MENU', C.B_CYAN)
 }
 
 function stamps(ctx: CanvasRenderingContext2D, run: RunSummary): void {
@@ -77,8 +77,8 @@ export function createGameOverScene(
     update: pages.update,
     onExit: pages.close,
     render(ctx) {
-      if (card) drawPostcard(ctx, card)
       const current = pages.current
+      if (card) drawReportArt(ctx, card, current === 'RESULT')
       if (!current || current === 'PICTURE') return
       reportPanel(ctx, title, distance, C.B_RED)
       switch (current) {

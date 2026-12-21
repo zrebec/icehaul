@@ -123,6 +123,24 @@ describe('game over — leaving the screen', () => {
     expect(onContinue).not.toHaveBeenCalled()
   })
 
+  it('leaves time, speed, fuel, passes and the reason for the tightest pass together after a crash', () => {
+    const scene = createGameOverScene({
+      ...STATS, reason: 'crash', seed: 1327161,
+      driving: { topKph: 89.9, fuelUsed: 1.455, overtakes: 4, riskiest: {
+        distanceM: 3812, type: 'car', hazard: { kind: 'behind', metres: 5.2, safeM: 20 },
+      } },
+    }, OUTCOME, vi.fn())
+    scene.update(1500)
+    scene.update(90000)
+    scene.render(ctx)
+    const page = lines.join(' ')
+    for (const label of ['COLLISION', '5.200 KM', '1 LOAD', 'SEED 1327161', '08:00',
+      'TOP 90 KM/H', 'AVG 39 KM/H', 'CANS 3', 'FUEL USED 145.5%', 'PASSED 4', 'CLEAN 0',
+      'FOLLOW 1', 'RISKIEST PASS', 'CAR 3.812 KM', 'DANGER', 'REAR GAP 5.2 M', 'ENTER MENU']) {
+      expect(page).toContain(label)
+    }
+  })
+
   it('keeps shortfalls under a metre visible and all text inside the ZX grid', () => {
     const scene = createGameOverScene({
       ...STATS, distance: 99999.91, deliveries: 19, reason: 'crash', seed: 0xffff_ffff,
