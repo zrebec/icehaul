@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { formatCurveLabel, formatDangerLabel, fuelGuide } from '../topbar.ts'
+import { CELL } from 'zx-kit'
+import { drawTopBar, formatCurveLabel, formatDangerLabel, fuelGuide } from '../topbar.ts'
 import { COLS, CURVE_AHEAD_LOOK_M, CURVE_WARN_CURVATURE, ICE_AHEAD_LOOK_M, type Surface } from '../../config.ts'
 import type { CurveAhead, DangerAhead } from '../../game/road.ts'
 
@@ -86,5 +87,37 @@ describe('next fuel guide', () => {
   })
   it('marks a detour and stays between SCORE and DIST', () => {
     expect(fuelGuide({ ...ordinary, risky: true, x: -0.62 }, 730, 0.5).text).toBe('F!<150m')
+  })
+})
+
+describe('long-run warning strip', () => {
+  it.each([99, 100, 1000, 10000])('keeps the whole clock readable under warnings at minute %i', minutes => {
+    const clock = String(minutes) + ':08'
+    const state = {
+      elapsedMs: (60 * minutes + 8) * 1000, distance: 45_000, score: 11_000,
+      dangerAhead: null, curveAhead: null, iceAheadBlink: true,
+    }
+    const warnings = [
+      { curveAhead: { distanceM: 100, curvature: 2 } },
+      { dangerAhead: danger({ surface: 'snow', distanceM: 210, curvature: -2 }) },
+      { lowFuel: true, lowFuelBlink: true, brakeWarning: {
+        surface: 'asphalt' as const, stage: 'brake' as const, distanceM: 500, targetKph: 100, untilBrakeM: 0,
+      } },
+    ]
+    for (const warning of warnings) {
+      // The ROM renderer paints each glyph's 8x8 paper before its ink.
+      // A repeated paper cell overwrites what the previous label printed.
+      const columns: number[] = []
+      const ctx = {
+        fillRect(x: number, y: number, w: number, h: number) {
+          if (y === CELL && w === CELL && h === CELL) columns.push(x / CELL)
+        },
+      }
+      drawTopBar(ctx as unknown as CanvasRenderingContext2D, { ...state, ...warning })
+      const warningWidth = warning.brakeWarning ? 'CURVE 500m > 100FUEL'.length : 12
+      expect(columns.length).toBeGreaterThanOrEqual(clock.length + warningWidth)
+      expect(new Set(columns).size).toBe(columns.length)
+      expect(Math.max(...columns)).toBeLessThan(COLS)
+    }
   })
 })
