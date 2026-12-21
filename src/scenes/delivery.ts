@@ -4,27 +4,36 @@ import {
 } from 'zx-kit'
 import { LEG_DISTANCE_M } from '../config.ts'
 import { deliveryCard, POSTCARDS } from '../game/postcards.ts'
-import type { DeliveryReceipt } from '../game/progress.ts'
-import { formatClock } from '../game/runStats.ts'
-import { drawPostcard } from '../render/postcards.ts'
+import { formatClock, type DeliveryReport } from '../game/runStats.ts'
+import { formatSeedRoute } from '../game/seed.ts'
+import { drawFigures, drawReportArt } from './drivingReport.ts'
 import { createReportPages, reportLine, reportPanel } from './report.ts'
 
 const REVEAL_MS = 1100
 const pct = (amount: number) => Math.round(amount * 100) + '%'
 
-function drawReceipt(ctx: CanvasRenderingContext2D, r: DeliveryReceipt): void {
+function drawReceipt(ctx: CanvasRenderingContext2D, r: DeliveryReport, showTotal: boolean): void {
   const title = POSTCARDS[deliveryCard(r.index)].title
   reportPanel(ctx, title, r.distanceM / 1000 + ' KM', C.B_YELLOW)
-  reportLine(ctx, 18, `LOAD ${r.index}   ${formatClock(r.elapsedMs)}`, '+' + r.points + ' PTS', C.B_YELLOW)
-  reportLine(ctx, 19, 'CANS ' + r.canisters, `+${pct(r.fuelAdded)}   TANK ${pct(r.tank)}`, C.B_GREEN)
+  const { run } = r
+  if (showTotal) {
+    drawFigures(ctx, 'RUN TOTAL', run.seed, run, run.distance, 'SCORE ' + run.score)
+    reportLine(ctx, 18, 'ROUTE', formatSeedRoute(run.seed), C.B_WHITE)
+    reportLine(ctx, 19, 'DELIVERIES ' + run.deliveries, 'STAMPS ' + run.stamps.length, C.B_GREEN)
+    reportLine(ctx, 20, 'NEXT DEPOT', (r.distanceM + LEG_DISTANCE_M) / 1000 + ' KM', C.B_YELLOW)
+    reportLine(ctx, 23, '< PIC  LEG >', 'ENTER DRIVE', C.B_CYAN)
+    return
+  }
+  drawFigures(ctx, 'LOAD ' + r.index, run.seed, r, LEG_DISTANCE_M, '+' + r.points + ' PTS')
+  reportLine(ctx, 18, '+' + pct(r.fuelAdded) + ' FUEL', 'TANK ' + pct(r.tank), C.B_GREEN)
   // Match the HUD at both ends of the transaction. Rounding each term
   // separately can leave a one-second discrepancy on the receipt.
   const bank = Math.ceil(r.carriedMs / 1000) * 1000
   const total = Math.ceil(r.timeLeftMs / 1000) * 1000
-  reportLine(ctx, 20, 'BANK ' + formatClock(bank), 'NEXT +' + formatClock(total - bank), C.WHITE)
+  reportLine(ctx, 19, 'BANK ' + formatClock(bank), 'NEXT +' + formatClock(total - bank), C.WHITE)
   const depotKm = (r.distanceM + LEG_DISTANCE_M) / 1000
-  reportLine(ctx, 21, 'TIME ' + formatClock(total), 'DEPOT ' + depotKm + ' KM', C.B_WHITE)
-  reportLine(ctx, 23, '< > PICTURE', 'ENTER DRIVE', C.B_CYAN)
+  reportLine(ctx, 20, 'NEXT TIME ' + formatClock(total), 'DEPOT ' + depotKm + ' KM', C.B_WHITE)
+  reportLine(ctx, 23, '< TOTAL  PIC >', 'ENTER DRIVE', C.B_CYAN)
 }
 
 /** Replacing the top scene keeps the same drive frozen under the countdown.
@@ -60,8 +69,8 @@ function countdown(scenes: SceneManager): Scene {
   }
 }
 
-export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): void {
-  const pages = createReportPages(['RECEIPT', 'PICTURE'], REVEAL_MS, () => {
+export function showDelivery(scenes: SceneManager, receipt: DeliveryReport): void {
+  const pages = createReportPages(['RECEIPT', 'PICTURE', 'TOTAL'], REVEAL_MS, () => {
     replaceScene(scenes, countdown(scenes))
   })
   pushScene(scenes, {
@@ -78,8 +87,10 @@ export function showDelivery(scenes: SceneManager, receipt: DeliveryReceipt): vo
     update: pages.update,
     onExit: pages.close,
     render(ctx) {
-      drawPostcard(ctx, deliveryCard(receipt.index))
-      if (pages.current === 'RECEIPT') drawReceipt(ctx, receipt)
+      const current = pages.current
+      const report = current === 'RECEIPT' || current === 'TOTAL'
+      drawReportArt(ctx, deliveryCard(receipt.index), report)
+      if (report) drawReceipt(ctx, receipt, current === 'TOTAL')
     },
   })
 }

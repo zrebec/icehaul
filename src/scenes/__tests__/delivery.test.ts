@@ -4,7 +4,7 @@ import {
   consumePause, getCharRow, isHeld, playPattern,
 } from 'zx-kit'
 import { showDelivery } from '../delivery.ts'
-import type { DeliveryReceipt } from '../../game/progress.ts'
+import type { DeliveryReport } from '../../game/runStats.ts'
 import { createDriveScene } from '../drive.ts'
 import { CRANK_NEEDED_MS } from '../../config.ts'
 import { muteEngine, unmuteEngine } from '../../audio/engine.ts'
@@ -23,7 +23,18 @@ vi.mock('../../audio/engine.ts', () => ({
   startEngine: vi.fn(),
 }))
 
-const receipt: DeliveryReceipt = {
+const receipt: DeliveryReport = {
+  driving: { topKph: 108.7, fuelUsed: 1.357, overtakes: 5, riskiest: {
+    distanceM: 52817, type: 'bus', hazard: { kind: 'oncoming', seconds: 1.43 },
+  } },
+  maneuvers: { best: 'pass', passes: 2, follows: 1 },
+  run: {
+    distance: 55000.1, deliveries: 11, score: 15345, seed: 534501, elapsedMs: 5400000,
+    stamps: ['first', 'club'], canisters: 33, maneuvers: { best: 'pass', passes: 31, follows: 9 },
+    driving: { topKph: 117, fuelUsed: 14.233, overtakes: 53, riskiest: {
+      distanceM: 11753, type: 'mini', hazard: { kind: 'brake' },
+    } },
+  },
   index: 11, distanceM: 55000, elapsedMs: 214000, canisters: 3, points: 1490,
   carriedMs: 3710000, nextBudgetMs: 240000, timeLeftMs: 3950000, fuelAdded: 0.41, tank: 1,
 }
@@ -62,6 +73,43 @@ describe('depot stop', () => {
     expect(printed).toEqual([])
     expect(playPattern).toHaveBeenCalledOnce()
     scene.onExit?.(null)
+  })
+
+  it('shows the signed leg first, lets the driver compare the run, then restores the same page', () => {
+    const stack = createSceneManager()
+    showDelivery(stack, receipt)
+    const stop = currentScene(stack)!
+    const show = () => {
+      printed.length = 0
+      stop.render(ctx)
+      for (const line of printed) expect(line).toMatch(/^[ -~]{0,32}$/)
+      return printed.join(' ')
+    }
+    const turn = (button: string) => {
+      key(button)
+      key(button, 'keyup')
+      updateScenes(stack, 16)
+      return show()
+    }
+    try {
+      updateScenes(stack, 1100)
+      const leg = show()
+      for (const label of ['LOAD 11', 'SEED 534501', '03:34', 'TOP 109 KM/H', 'AVG 84 KM/H',
+        'CANS 3', 'FUEL USED 135.7%', 'PASSED 5', 'CLEAN 2', 'FOLLOW 1',
+        'RISKIEST PASS', 'BUS 52.817 KM', 'TIGHT', 'ONCOMING 1.4 S', 'ENTER DRIVE']) {
+        expect(leg).toContain(label)
+      }
+      const total = turn('ArrowLeft')
+      for (const label of ['RUN TOTAL', '90:00', 'TOP 117 KM/H', 'AVG 37 KM/H',
+        'CANS 33', 'FUEL USED 1423.3%', 'PASSED 53', 'CLEAN 31', 'FOLLOW 9',
+        'MINI 11.753 KM', 'DANGER', 'FORCED BRAKING', '15345']) {
+        expect(total).toContain(label)
+      }
+      expect(turn('ArrowRight')).toBe(leg)
+      expect(turn('ArrowRight')).toBe('')
+      expect(turn('ArrowLeft')).toBe(leg)
+      expect(currentScene(stack)).toBe(stop)
+    } finally { stop.onExit?.(null) }
   })
 
   it('consumes an early tap and accepts a fresh Enter even if released between frames', () => {

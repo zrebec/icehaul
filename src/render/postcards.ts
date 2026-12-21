@@ -18,9 +18,9 @@ export function screenFor(id: Postcard): ReturnType<typeof parseSCR> {
   return screen
 }
 
-export function drawPostcard(ctx: CanvasRenderingContext2D, id: Postcard): void {
+export function drawPostcard(ctx: CanvasRenderingContext2D, id: Postcard, y = 0): void {
   const { bitmap, attrs } = screenFor(id)
-  drawBitmapAttrs(ctx, bitmap, attrs, 0, 0)
+  drawBitmapAttrs(ctx, bitmap, attrs, 0, y)
 }
 
 export function cardFromSearch(search: string): Postcard | undefined {
