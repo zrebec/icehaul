@@ -56,6 +56,28 @@ the exact distance of the depot, while the odometer includes the rest of that
 update. The [benchmarks](../AGENTS.md#northern-lights-road-tests--2026-12-20)
 describe the conditions of the run.
 
+## The 100 km picture
+
+[1256032](http://localhost:5174/?seed=1256032&tape=0) reaches the anniversary
+with the same 20 t driver and traffic rules as the six short drives. It was
+chosen from a search for favourable stretches of road. This is a long-distance
+test, so run it separately.
+
+```bash
+VITE_ENDURANCE=1 npx vitest run src/game/__tests__/liveTraffic.test.ts -t "105 km" --testTimeout=300000 --disable-console-intercept
+```
+
+The test drives all 21 legs, compares each receipt with the running totals and
+reads the logbook back after every stop. ICE ROAD LEGEND first appears on the
+20th delivery. At 105 km the cycle returns to LAST BEND and the next depot is
+110 km away from the starting line. This uses a separate test profile in jsdom.
+
+For a much quicker check, the development server has two short replays.
+[The 10 km stop](http://localhost:5174/scripts/qa/depot.html?stop=10)
+uses 534501. [The crash](http://localhost:5174/scripts/qa/depot.html?stop=crash)
+uses 128560 and reproduces a collision around 590 m. Both go through the
+live driver and leave your saves alone.
+
 ## Adding one
 
 Note the seed, what makes it interesting, and how you know. "Felt busy" is a
