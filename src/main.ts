@@ -6,6 +6,7 @@ import {
   initAudio,
   resumeAudio,
   createSceneManager,
+  currentScene,
   pushScene,
   replaceScene,
   updateScenes,
@@ -15,11 +16,14 @@ import {
 } from 'zx-kit'
 
 import { CANVAS_SCALE, GAME_HEIGHT, GAME_WIDTH, SCANLINE_ALPHA, CRT_CURVE_INTENSITY } from './config.ts'
+import { showDelivery } from './scenes/delivery.ts'
 import { createDriveScene } from './scenes/drive.ts'
 import { createGameOverScene } from './scenes/gameover.ts'
+import { createLoadingScene } from './scenes/loading.ts'
 import { createIntroScene } from './scenes/intro.ts'
 import { roadSeedFromSearch } from './game/seed.ts'
 import { loadPrefs } from './game/prefs.ts'
+import { openLogbook } from './game/logbook.ts'
 import { recordRun } from './game/hiscore.ts'
 import {
   contourEnabledFromSearch, glowSettingsFromSearch,
@@ -30,6 +34,9 @@ import {
   sceneryMatrixLayoutFor, sceneryMatrixOptionsFromSearch,
   sceneryPlacementLayoutFor, sceneryPlacementSeedFromSearch,
 } from './render/debug/sceneryMatrix.ts'
+import { cardFromSearch } from './render/postcards.ts'
+import { previewPostcards } from './render/debug/postcardPreview.ts'
+import { drawTruckMatrix } from './render/debug/truckMatrix.ts'
 import { setContourEnabled } from './render/road3d.ts'
 import { renderPendingLampGlow, setGlowSettings } from './render/vehicleGlow.ts'
 import {
@@ -52,7 +59,12 @@ setGlowSettings(glowSettingsFromSearch(window.location.search))
 // ?matrix=1 — the traffic contact sheet, not the game. Renders one static image
 // and stops: no scene manager, no input, no audio, no frame loop. It exists so a
 // renderer change can be judged against identical frames; see AGENTS.md step 0.
-if (isSceneryMatrixRequested(window.location.search)) {
+const preview = cardFromSearch(window.location.search)
+if (preview) {
+  previewPostcards(canvas, preview)
+} else if (new URLSearchParams(window.location.search).get('truckMatrix') === '1') {
+  drawTruckMatrix(canvas, window.location.search)
+} else if (isSceneryMatrixRequested(window.location.search)) {
   const options = sceneryMatrixOptionsFromSearch(window.location.search)
   const placementSeed = sceneryPlacementSeedFromSearch(window.location.search)
   const layout = placementSeed === undefined
@@ -100,8 +112,10 @@ function bootGame(): void {
   // then, which is why the saved value has to be handed to `initAudio` here rather
   // than applied earlier and hoped for.
   window.addEventListener('keydown', () => {
-    initAudio(prefs.volume)
-    resumeAudio()
+    if (typeof AudioContext !== 'undefined') {
+      initAudio(prefs.volume)
+      resumeAudio()
+    }
   }, { once: true })
 
   // `O` cycles the debug overlay; `?debug=` opens it without a keypress. It
@@ -110,6 +124,7 @@ function bootGame(): void {
   initDebugOverlay(debugModeFromSearch(window.location.search))
 
   const scenes = createSceneManager()
+  const logbook = openLogbook()
 
   // One route per local calendar day, overridable with ?seed= so a specific road,
   // traffic stream and canister layout can be replayed for physics A/B tests.
@@ -120,20 +135,28 @@ function bootGame(): void {
   // offered to the hiscore table however it ended, ESC included: a run the
   // player stopped still drove the kilometres it scored.
   function showMenu(): void {
-    replaceScene(scenes, createIntroScene(startDrive))
+    replaceScene(scenes, createIntroScene(startDrive, gameSeed, logbook))
   }
 
   function startDrive(): void {
+    const save = logbook.startRun()
     const drive = createDriveScene((stats) => {
+      const route = save(stats)
       const outcome = recordRun(stats.score, stats.seed)
       // ESC asked to go back to the menu, and the menu shows the best run.
       if (stats.reason === 'quit') showMenu()
-      else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu))
-    }, gameSeed)
+      else replaceScene(scenes, createGameOverScene(stats, outcome, showMenu, route))
+    }, gameSeed, report => {
+      save(report.run)
+      showDelivery(scenes, report)
+    })
     replaceScene(scenes, drive)
   }
 
-  pushScene(scenes, createIntroScene(startDrive))
+  const tape = new URLSearchParams(location.search).get('tape')
+  pushScene(scenes, tape === '0'
+    ? createIntroScene(startDrive, gameSeed, logbook)
+    : createLoadingScene(showMenu, tape === 'data'))
 
   let last = performance.now()
   function frame(now: number) {
@@ -142,10 +165,15 @@ function bootGame(): void {
     last = now
 
     updateScenes(scenes, dt)
-    renderScenes(scenes, ctx)
+    // The full-screen picture covers the road. Skip the lower scene so
+    // neither its deferred glow nor a debug overlay leaks onto the card.
+    const top = currentScene(scenes)
+    const card = top?.name === 'delivery' || top?.name === 'gameover'
+    if (card) top.render(ctx)
+    else renderScenes(scenes, ctx)
 
     tickUI(dt)
-    renderUI(ctx)
+    if (!card) renderUI(ctx)
 
     if (SCANLINE_ALPHA > 0) drawScanlines(ctx, SCANLINE_ALPHA)
 
@@ -157,7 +185,7 @@ function bootGame(): void {
 
     // After the glow, so the readout is never the thing a halo washes out.
     endDebugFrame()
-    renderDebugOverlay(ctx)
+    if (!card) renderDebugOverlay(ctx)
 
     requestAnimationFrame(frame)
   }

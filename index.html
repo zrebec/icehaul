@@ -27,6 +27,20 @@
         display: block;
         outline: 4px solid #CDCDCD;
       }
+
+      /* The tape border sits outside the unchanged 256 x 192 screen. */
+      #tape-border {
+        position: absolute;
+        width: min(100vw, calc(100dvh * 352 / 256));
+        height: auto;
+        image-rendering: pixelated;
+      }
+
+      #tape-border + #game {
+        position: relative;
+        width: min(calc(100vw * 256 / 352), 100dvh);
+        outline: none;
+      }
     </style>
   </head>
   <body>

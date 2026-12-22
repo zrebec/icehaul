@@ -103,3 +103,9 @@ export function trafficClosingPerFrame(
   const relKmh = oncoming ? playerSpeedKmh + vehicleSpeedKmh : playerSpeedKmh - vehicleSpeedKmh
   return (relKmh / 3.6) * (Math.max(0, dtMs) / 1000)
 }
+
+/** Only exempt a same-direction vehicle that was already behind. A player
+ * passing through a leader during this frame still needs the entire sweep. */
+export function rearApproach(dir: 'same' | 'oncoming', depthNow: number, closingM: number): boolean {
+  return dir === 'same' && depthNow < 0 && depthNow + closingM < 0
+}

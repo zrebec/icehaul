@@ -9,7 +9,7 @@
  * first non-asphalt segment at START_ASPHALT_M = 1000 m. Capturing ice or a
  * surface transition would need clutch + upshift automation.
  *
- * The first Enter tap dismisses the loading screen. Ignition is deliberately a
+ * The first Enter tap selects START. Ignition is deliberately a
  * separate held Enter: starting the engine needs CRANK_NEEDED_MS, and combining
  * the two inputs would make the harness depend on scene-transition timing.
  *
@@ -18,7 +18,7 @@
 import puppeteer from 'puppeteer'
 import { writeFileSync } from 'node:fs'
 
-const URL = process.env.ICEROADS_URL ?? 'http://localhost:5173/'
+const URL = process.env.ICEROADS_URL ?? 'http://localhost:5174/'
 const OUT = process.argv[2] ?? 'drive.png'
 const HOLD_S = Number(process.argv[3] ?? '3')
 
@@ -71,16 +71,17 @@ const browser = await puppeteer.launch({ headless: true })
 try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 1024, deviceScaleFactor: 1 })
-  await page.goto(URL, { waitUntil: 'networkidle0' })
+  const target = new globalThis.URL(URL)
+  target.searchParams.set('tape', '0')
+  await page.goto(target.href, { waitUntil: 'networkidle0' })
   await page.click('canvas#game') // unlocks the audio context
   await sleep(500)
 
-  // Loading screen: one edge-triggered Enter press.
-  await page.keyboard.press('Enter')
+  // Select START on the title screen.
+  await page.keyboard.press('Enter', { delay: 90 })
   await sleep(150)
 
-  // Ignition: hold, do not tap. drive.ts needs both the keydown edge and a
-  // sustained isHeld('Enter') from zx-kit's input map, which a real key gives.
+  // Keep Enter down until the engine catches.
   await page.keyboard.down('Enter')
   await sleep(CRANK_HOLD_MS)
   await page.keyboard.up('Enter')

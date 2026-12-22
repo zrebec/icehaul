@@ -71,10 +71,11 @@ function drawInstrumentsPanel(
   drawSegmentedBar(ctx, {
     x: x + 10, y: fuelY,
     segments: fuelSegs, value: Math.round(fuelPct * fuelSegs), max: fuelSegs,
-    segmentWidth: 6, segmentHeight: 8, gap: 1,
+    segmentWidth: 4, segmentHeight: 8, gap: 1,
     color: C.B_YELLOW, paper: C.BLACK, orientation: 'horizontal',
   })
-  drawText(ctx, 'F', x + 10 + fuelSegs * 7 + 2, fuelY, C.B_GREEN, C.BLACK)
+  drawText(ctx, 'F', x + 12 + fuelSegs * 5, fuelY, C.B_GREEN, C.BLACK)
+  drawText(ctx, `${Math.ceil(fuelPct * 100).toString().padStart(3)}%`, x + 52, fuelY, C.B_WHITE, C.BLACK)
 
   // RPM — horizontal, row 2. Red (lug) → green (power band) → yellow → red (redline).
   const rpmSegs = 7

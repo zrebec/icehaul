@@ -11,12 +11,12 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  addMissionTime, createMission, legBudgetMs, nextTargetLengthM, tickMission,
+  addMissionTime, createMission, legBudgetMs, tickMission,
   deliverIfArrived, isMissionExpired, remainingM, legSlack,
 } from '../mission.ts'
 import type { RoadSampler } from '../routeplan.ts'
 import {
-  FIRST_TARGET_DIST_M, NEXT_TARGET_RANGE,
+  LEG_DISTANCE_M,
   DELIVERY_TIME_CARRY_PCT, MAX_SPEED, SURFACE_GRIP,
   PLAN_PACE_MAX_KMH, PLAN_PACE_MIN_KMH,
   PLAN_SLACK, LEG_SLACK_MAX_CUT,
@@ -76,49 +76,52 @@ describe('leg budget', () => {
   })
 })
 
-describe('target range is reachable', () => {
-  // The 0.8.1 defect, stated as an assertion: a target the truck cannot reach
-  // flat out is not a difficult mission, it is an impossible one.
-  it('never demands more than the truck can do', () => {
-    const [minD, maxD] = NEXT_TARGET_RANGE
-    for (const lengthM of [minD, (minD + maxD) / 2, maxD]) {
-      expect(requiredKph(lengthM, legBudgetMs(0, lengthM, ROAD))).toBeLessThan(MAX_SPEED)
+describe('fixed five-kilometre milestones', () => {
+  it.each([0, 42, SEED, 0xffff_ffff])('has no drifting or duplicate rewards on route %i', seed => {
+    const m = createMission(seed, ROAD)
+    for (let n = 1; n <= 24; n++) {
+      const finish = n * 5000
+      expect(m.targetDist).toBe(finish)
+      expect(requiredKph(5000, m.lastBudgetMs)).toBeLessThan(MAX_SPEED)
+      expect(deliverIfArrived(m, finish - 0.01, ROAD)).toBe(false)
+      expect(deliverIfArrived(m, finish + 0.8, ROAD)).toBe(true)
+      const after = m.timerMs
+      expect(deliverIfArrived(m, finish + 0.8, ROAD)).toBe(false)
+      expect(m.timerMs).toBe(after)
+      expect(m.deliveryCount).toBe(n)
     }
   })
 
-  it('draws every length inside the configured range', () => {
-    const [minD, maxD] = NEXT_TARGET_RANGE
-    for (let i = 0; i < 500; i++) {
-      const lengthM = nextTargetLengthM(i, SEED)
-      expect(lengthM).toBeGreaterThanOrEqual(minD)
-      expect(lengthM).toBeLessThanOrEqual(maxD)
-    }
-  })
-})
-
-describe('leg lengths hang off the route seed', () => {
-  // Regression: the draw was `hash(deliveryCount * 71)` with no seed, so every
-  // route in the game asked for the same sequence of distances — the only
-  // procedural stream that was not a function of the route.
-  it('gives two routes different sequences', () => {
-    const a = Array.from({ length: 8 }, (_, i) => nextTargetLengthM(i, SEED))
-    const b = Array.from({ length: 8 }, (_, i) => nextTargetLengthM(i, 534_501))
-    expect(a).not.toEqual(b)
+  it('retains the completed leg and banks every millisecond even on long runs', () => {
+    const m = createMission(SEED, ROAD)
+    tickMission(m, 113_742)
+    addMissionTime(m, 3_600_000)
+    const bank = m.timerMs
+    deliverIfArrived(m, 5000, ROAD)
+    expect(m.lastDelivery).toEqual({
+      index: 1, distanceM: 5000, elapsedMs: 113_742, carriedMs: bank,
+      nextBudgetMs: m.lastBudgetMs, timeLeftMs: bank + m.lastBudgetMs,
+    })
+    expect(m.timerMs).toBe(bank + m.lastBudgetMs)
+    tickMission(m, 45_000)
+    deliverIfArrived(m, 10_000, ROAD)
+    expect(m.lastDelivery).toMatchObject({ index: 2, elapsedMs: 45_000 })
   })
 
-  it('gives the same route the same sequence every time', () => {
-    const a = Array.from({ length: 8 }, (_, i) => nextTargetLengthM(i, SEED))
-    const b = Array.from({ length: 8 }, (_, i) => nextTargetLengthM(i, SEED))
-    expect(a).toEqual(b)
+  it('cannot pay after the last second has run out', () => {
+    const m = createMission(SEED, ROAD)
+    tickMission(m, m.timerMs)
+    expect(deliverIfArrived(m, 5000, ROAD)).toBe(false)
+    expect(m.deliveryCount).toBe(0)
   })
 })
 
 describe('delivery', () => {
   it('does nothing until the truck reaches the drop-off', () => {
     const m = createMission(SEED, ROAD)
-    expect(deliverIfArrived(m, FIRST_TARGET_DIST_M - 1, ROAD)).toBe(false)
+    expect(deliverIfArrived(m, LEG_DISTANCE_M - 1, ROAD)).toBe(false)
     expect(m.deliveryCount).toBe(0)
-    expect(m.targetDist).toBe(FIRST_TARGET_DIST_M)
+    expect(m.targetDist).toBe(LEG_DISTANCE_M)
   })
 
   it('adds the new leg to what was left instead of resetting the clock', () => {
@@ -130,7 +133,7 @@ describe('delivery', () => {
     const leftover = m.timerMs
     expect(leftover).toBeCloseTo(granted / 2, 6)
 
-    deliverIfArrived(m, FIRST_TARGET_DIST_M, ROAD)
+    deliverIfArrived(m, LEG_DISTANCE_M, ROAD)
     const legBudget = legBudgetMs(m.legStartDist, m.targetDist, ROAD, { slack: legSlack(1) })
     expect(m.timerMs).toBeCloseTo(leftover * DELIVERY_TIME_CARRY_PCT + legBudget, 6)
     expect(m.timerMs).toBeGreaterThan(legBudget)
@@ -141,9 +144,9 @@ describe('delivery', () => {
     // still be the length it was drawn as — otherwise the target creeps
     // forward by a frame of travel on every delivery.
     const m = createMission(SEED, ROAD)
-    deliverIfArrived(m, FIRST_TARGET_DIST_M + 7.3, ROAD)
-    expect(m.legStartDist).toBe(FIRST_TARGET_DIST_M)
-    expect(m.targetDist - m.legStartDist).toBeCloseTo(nextTargetLengthM(1, SEED), 6)
+    deliverIfArrived(m, LEG_DISTANCE_M + 7.3, ROAD)
+    expect(m.legStartDist).toBe(LEG_DISTANCE_M)
+    expect(m.targetDist).toBe(10_000)
   })
 
   it('keeps every leg of a long run inside the pace', () => {
@@ -169,7 +172,7 @@ describe('leg by leg — later legs ask a little more', () => {
   it('leaves the first leg exactly as it was', () => {
     expect(legSlack(0)).toBe(PLAN_SLACK)
     const m = createMission(SEED, ICE)
-    expect(m.lastBudgetMs).toBe(legBudgetMs(0, FIRST_TARGET_DIST_M, ICE, { firstLeg: true, slack: PLAN_SLACK }))
+    expect(m.lastBudgetMs).toBe(legBudgetMs(0, LEG_DISTANCE_M, ICE, { firstLeg: true, slack: PLAN_SLACK }))
   })
 
   it('tightens the slack in small steps, then stops', () => {
@@ -231,7 +234,7 @@ describe('timer', () => {
 describe('remaining distance', () => {
   it('never reads negative once the truck is past the target', () => {
     const m = createMission(SEED, ROAD)
-    expect(remainingM(m, 0)).toBe(FIRST_TARGET_DIST_M)
-    expect(remainingM(m, FIRST_TARGET_DIST_M + 500)).toBe(0)
+    expect(remainingM(m, 0)).toBe(LEG_DISTANCE_M)
+    expect(remainingM(m, LEG_DISTANCE_M + 500)).toBe(0)
   })
 })

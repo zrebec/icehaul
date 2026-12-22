@@ -1,20 +1,24 @@
-/**
- * What one run was worth, in the numbers a player can act on next time.
- *
- * The game-over screen used to print distance and time, which say *what
- * happened* without saying *how it went*. Average speed is the one derived
- * number that turns a run into feedback: 5 km in 8 minutes is 38 km/h, and a
- * player who reads 24 knows the ice cost them the delivery long before the clock
- * did. Canisters say the same thing about the other resource.
- *
- * Pure on purpose. The scene it feeds cannot be unit-tested — jsdom has no 2D
- * context — so everything that can be got wrong lives here instead, where a test
- * can hold it: the division that can be by zero, and the clock that has to keep
- * counting past an hour.
- */
+import type { Stamp } from './stamps.ts'
+import type { ManeuverStats } from './maneuvers.ts'
+import type { DeliveryReceipt } from './progress.ts'
+import { createOvertakeLog, type Overtake } from './overtakes.ts'
 
-/** Everything the game-over screen is given. One shape, declared once. */
-export interface RunSummary {
+export interface DrivingStats {
+  topKph: number
+  /** Actual tank fractions debited by the physics, before any top-up. */
+  fuelUsed: number
+  overtakes: number
+  riskiest: Overtake | null
+}
+
+export interface DeliveryReport extends DeliveryReceipt {
+  driving: DrivingStats
+  maneuvers: ManeuverStats
+  run: RunStats
+}
+
+/** Snapshot at a delivery or the end of the run. */
+export interface RunStats {
   /** Metres actually driven. */
   distance: number
   /** Driving time only — `drive.ts` does not accumulate while waiting, paused
@@ -22,15 +26,57 @@ export interface RunSummary {
   elapsedMs: number
   /** Fuel canisters picked up across the whole run. */
   canisters: number
+  deliveries: number
+  driving: DrivingStats
+  maneuvers: ManeuverStats
   score: number
-  /** How the run ended. `'quit'` is the player ending it with ESC. */
-  reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'
+  stamps: Stamp[]
   /**
    * Which route this was. Carried here rather than read from the URL on the
    * results screen: the URL is not guaranteed to exist — it will not at all if
    * this ever ships as an app — and a run has to be able to name itself.
    */
   seed: number
+}
+
+export interface RunSummary extends RunStats {
+  reason: 'fuel' | 'offroad' | 'timeout' | 'crash' | 'quit'
+}
+
+/**
+ * Record the tick that crossed the line (or hit something) before anything
+ * refills the tank. Keep snapshots independent of the next five kilometres.
+ */
+export function createTripMeter() {
+  let topKph = 0
+  let fuelUsed = 0
+  let previous: RunStats | undefined
+  const traffic = createOvertakeLog()
+  return {
+    observe: traffic.observe,
+    move(speed: number, before: number, after: number) {
+      topKph = Math.max(topKph, speed)
+      fuelUsed += Math.max(0, before - after)
+    },
+    total(): DrivingStats {
+      return {
+        ...traffic.total(),
+        topKph: Math.max(previous?.driving.topKph ?? 0, topKph),
+        fuelUsed: (previous?.driving.fuelUsed ?? 0) + fuelUsed,
+      }
+    },
+    finishLeg(receipt: DeliveryReceipt, run: RunStats): DeliveryReport {
+      const follows = run.maneuvers.follows - (previous?.maneuvers.follows ?? 0)
+      const passes = run.maneuvers.passes - (previous?.maneuvers.passes ?? 0)
+      const driving = { topKph, fuelUsed, ...traffic.finishLeg() }
+      previous = run
+      topKph = fuelUsed = 0
+      return {
+        ...receipt, driving, run,
+        maneuvers: { follows, passes, best: passes ? 'pass' : follows ? 'follow' : null },
+      }
+    },
+  }
 }
 
 /**

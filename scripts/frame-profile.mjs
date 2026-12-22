@@ -12,7 +12,7 @@
  */
 import puppeteer from 'puppeteer'
 
-const BASE = process.env.ICEROADS_URL ?? 'http://localhost:5173/'
+const BASE = process.env.ICEROADS_URL ?? 'http://localhost:5174/'
 const SECONDS = Number(process.argv[2] ?? 12)
 
 const browser = await puppeteer.launch({ headless: true })
@@ -43,12 +43,14 @@ try {
     })
   })
 
-  await page.goto(BASE, { waitUntil: 'networkidle0' })
+  const target = new globalThis.URL(BASE)
+  target.searchParams.set('tape', '0')
+  await page.goto(target.href, { waitUntil: 'networkidle0' })
   await page.evaluate(() => new Promise(r => setTimeout(r, 800)))
 
-  // Dismiss the loading screen, then crank with a separate held ENTER so the
+  // Select START, then crank with a separate held ENTER so the
   // profile starts in the same state as a real run.
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter', { delay: 90 })
   await page.evaluate(() => new Promise(r => setTimeout(r, 150)))
   await page.keyboard.down('Enter')
   await page.evaluate(() => new Promise(r => setTimeout(r, 2200)))

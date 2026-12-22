@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
  * Headless-Chrome capture of the running dev server.
- * Saves the canvas bitmap at its native 1280×960 resolution so what we see
+ * Saves the canvas bitmap at its native 1024×768 resolution so what we see
  * matches game pixels 1:1.
  *
- * Prereq: dev server must be running on http://localhost:5173/.
+ * Prereq: dev server must be running on http://localhost:5174/.
  * Usage:  node scripts/screenshot.mjs [out.png]
  */
 import puppeteer from 'puppeteer'
 import { writeFileSync } from 'node:fs'
 
-const URL = process.env.ICEROADS_URL ?? 'http://localhost:5173/'
+const URL = process.env.ICEROADS_URL ?? 'http://localhost:5174/'
 const OUT = process.argv[2] ?? 'screenshot.png'
 
 const browser = await puppeteer.launch({ headless: true })

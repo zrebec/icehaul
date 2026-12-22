@@ -13,7 +13,7 @@ export interface ScanlineEdges {
 }
 
 /**
- * Compute road edges for every road scanline in the viewport.
+ * Compute foreground edges on demand, from the bottom up to the requested row.
  * Same math as road3d.ts drawRoad — pixel-identical results.
  * Returns a lookup by screen Y coordinate.
  */
@@ -27,30 +27,26 @@ export function computeRoadEdges(
   const scanlines = roadHeight - 1
   const baseVanX = GAME_WIDTH / 2 - playerX * LATERAL_SHIFT
 
-  const curveOffset = new Float32Array(scanlines)
+  // Most callers only need the rear contact patches. Accumulate in the
+  // renderer's order once, retaining its Float32 rounding at the lookup.
+  const edges: ScanlineEdges[] = []
   let acc = 0
-  for (let i = scanlines - 1; i >= 0; i--) {
-    const distFromBottom = (scanlines - 1 - i) / scanlines
-    const dy = i + 1
-    const worldZ = PERSPECTIVE_K / dy
-    acc += getCurvature(cameraDistance + worldZ) * CURVE_STRENGTH * distFromBottom
-    curveOffset[i] = acc
-  }
-
-  const edgesByY = new Array<ScanlineEdges | undefined>(VIEWPORT_BOTTOM + 1)
-  for (let i = 0; i < scanlines; i++) {
-    const dy = i + 1
-    const y = horizonY + dy
-    const t = dy / roadHeight
-    const half = ROAD_HALF_TOP + (ROAD_HALF_BOTTOM - ROAD_HALF_TOP) * t
-    const centerX = baseVanX + (curveOffset[i] ?? 0)
-    edgesByY[y] = {
-      leftRoad: Math.round(centerX - half),
-      rightRoad: Math.round(centerX + half),
-      centerX,
-      kerbW: Math.max(1, Math.round(KERB_WIDTH_TOP + (KERB_WIDTH_BOTTOM - KERB_WIDTH_TOP) * t)),
+  return (screenY: number) => {
+    if (screenY <= horizonY || screenY >= VIEWPORT_BOTTOM) return undefined
+    const row = VIEWPORT_BOTTOM - 1 - screenY
+    while (edges.length <= row) {
+      const dy = scanlines - edges.length
+      acc += getCurvature(cameraDistance + PERSPECTIVE_K / dy) * CURVE_STRENGTH * (edges.length / scanlines)
+      const t = dy / roadHeight
+      const half = ROAD_HALF_TOP + (ROAD_HALF_BOTTOM - ROAD_HALF_TOP) * t
+      const centerX = baseVanX + Math.fround(acc)
+      edges.push({
+        leftRoad: Math.round(centerX - half),
+        rightRoad: Math.round(centerX + half),
+        centerX,
+        kerbW: Math.max(1, Math.round(KERB_WIDTH_TOP + (KERB_WIDTH_BOTTOM - KERB_WIDTH_TOP) * t)),
+      })
     }
+    return edges[row]
   }
-
-  return (screenY: number) => edgesByY[screenY]
 }

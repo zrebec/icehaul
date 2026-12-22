@@ -42,7 +42,7 @@ import {
   STEER_ACCEL, STEER_DAMP, MAX_LATERAL_V,
   SPEED_STEER_PENALTY,
   OFF_ROAD_DRAG, OFF_ROAD_RETURN,
-  FUEL_BURN_RATE, FUEL_IDLE_THRESHOLD,
+  FUEL_BASE_PER_KM, FUEL_SPEED_PER_KM_KPH, EMPTY_TANK_DECEL_KPH_S,
   SURFACE_DRAG, SURFACE_BRAKE,
   SURFACE_STEER_DAMP_MULT, SURFACE_FUEL_MULT, SURFACE_CURVE_DRIFT_MULT,
   SURFACE_SLIP_PEAK,
@@ -52,6 +52,8 @@ import {
   CLUTCH_SHOCK, CLUTCH_STALL_RPM, CLUTCH_LAUNCH_FRACTION,
   type Surface,
 } from '../config.ts'
+
+import { advanceTrailer, type Rig } from './trailer.ts'
 
 export { MAX_SPEED }
 
@@ -140,10 +142,8 @@ export function massSteerMult(massT: number, referenceMassT = REFERENCE_MASS_T):
   return Math.sqrt(referenceMassT / massT)
 }
 
-export interface Vehicle {
+export interface Vehicle extends Rig {
   x: number
-  vx: number
-  speed: number
   distance: number
   fuel: number
   /** Current engaged gear (1..GEAR_COUNT). */
@@ -205,6 +205,7 @@ export interface VehicleInput {
 export function createVehicle(): Vehicle {
   return {
     x: 0, vx: 0, speed: 0, distance: 0, fuel: 1.0,
+    trailerYaw: 0, trailerYawRate: 0,
     gear: 1, rpm: 0, stalled: false, stallWarnMs: 0, stallWarning: false,
     redlineMs: 0, redlineWarning: false, stallCause: null, shiftBlocked: false,
     clutchIn: false, engineRpm: CLUTCH_IDLE_RPM, targetRpm: 0, lastBite: 0, clutchJolt: false,
@@ -255,6 +256,22 @@ function slipGripMult(vx: number, slipPeak: number): number {
   return Math.max(0.05, 1 / (ratio * ratio))
 }
 
+/** Common longitudinal step for the live truck and the look-ahead model.
+ * dt is in seconds. Use the tick's initial speed for fade and drag terms. */
+export function applyRoadResistance(
+  speed: number, surface: Surface, massT: number, braking: boolean, dt: number,
+  initialRatio = speed / MAX_SPEED,
+): number {
+  if (braking) {
+    const bp = SURFACE_BRAKE[surface]
+    speed -= bp.decel * (1 - initialRatio * bp.speedFade) * massBrakeMult(massT) * dt
+  }
+  speed -= ROLLING_RESISTANCE * speed * dt
+  speed -= AERO_DRAG * initialRatio * initialRatio * dt
+  speed -= SURFACE_DRAG[surface] * initialRatio * dt
+  return Math.max(0, speed)
+}
+
 export function tickVehicle(
   v: Vehicle,
   input: VehicleInput,
@@ -292,7 +309,7 @@ export function tickVehicle(
   }
 
   // ENTER ignition — restart a stalled engine in a sensible gear.
-  if (v.stalled && input.restart) {
+  if (v.stalled && input.restart && v.fuel > 0) {
     v.stalled = false
     v.stallWarnMs = 0
     v.redlineMs = 0
@@ -311,7 +328,7 @@ export function tickVehicle(
   v.targetRpm = Math.min(1, rpmRaw)
 
   // ── Clutch: free-revving, then the bite ──────────────────────────────────
-  if (v.stalled) {
+  if (v.stalled || v.fuel <= 0) {
     v.engineRpm = 0
   } else if (clutchIn) {
     // Disconnected: engine inertia approaches idle or the no-load governor.
@@ -428,15 +445,6 @@ export function tickVehicle(
     v.speed = Math.max(gear.to, v.speed - OVERREV_ENGINE_BRAKE * dt)
   }
 
-  // Manual brake — per-surface profile with speed fade and wheel lock. Heavier
-  // loads carry their momentum: massBrakeMult shrinks the deceleration so a 30 t
-  // truck needs a longer stopping distance than a 10 t cab (20 t = unchanged).
-  const bp = SURFACE_BRAKE[surface]
-  if (input.brake) {
-    const speedFade = 1 - speedRatio * bp.speedFade
-    v.speed = Math.max(0, v.speed - bp.decel * speedFade * massBrakeMult(massT) * dt)
-  }
-
   // Engine braking (throttle released, engine compression resists motion).
   // Gone the moment the clutch goes in — that is what "coasting in neutral"
   // means, and it is the hidden cost of holding the pedal down too long: on ice
@@ -445,25 +453,11 @@ export function tickVehicle(
     v.speed = Math.max(0, v.speed - ENGINE_BRAKE * speedRatio * dt)
   }
 
-  // Rolling resistance (linear with speed, all surfaces)
-  if (v.speed > 0) {
-    v.speed = Math.max(0, v.speed - ROLLING_RESISTANCE * v.speed * dt)
-  }
-
-  // Aerodynamic drag (quadratic with speed, all surfaces)
-  if (v.speed > 0) {
-    v.speed = Math.max(0, v.speed - AERO_DRAG * speedRatio * speedRatio * dt)
-  }
-
-  // Surface drag (sand/mud/snow specific, proportional to speed)
-  const surfDrag = SURFACE_DRAG[surface]
-  if (surfDrag > 0 && v.speed > 0) {
-    v.speed = Math.max(0, v.speed - surfDrag * speedRatio * dt)
-  }
+  v.speed = applyRoadResistance(v.speed, surface, massT, input.brake, dt, speedRatio)
 
   // Empty tank coast-down (engine dead)
   if (v.fuel <= 0 && v.speed > 0) {
-    v.speed = Math.max(0, v.speed - 8 * dt)
+    v.speed = Math.max(0, v.speed - EMPTY_TANK_DECEL_KPH_S * dt)
   }
 
   // Off-road drag (pixel-perfect severity from offroad.ts)
@@ -474,11 +468,14 @@ export function tickVehicle(
 
   // ── Lateral forces (slip angle model) ──────────────────────────────────
 
-  // Grip multiplier from slip curve (replaces binary skid threshold)
+  const underPower = input.throttle && !clutchIn && !v.stalled && v.fuel > 0
+  advanceTrailer(v, grip, curvature, massT, underPower, dt)
+
   const slipPeak = SURFACE_SLIP_PEAK[surface]
   const gripMult = slipGripMult(v.vx, slipPeak)
 
   // Brake lateral loss — locked wheels reduce steering authority.
+  const bp = SURFACE_BRAKE[surface]
   let brakeLoss = 0
   if (input.brake) {
     brakeLoss = bp.lateralLoss
@@ -529,10 +526,10 @@ export function tickVehicle(
 
   // ── Distance + fuel ────────────────────────────────────────────────────
 
-  v.distance += (v.speed / 3.6) * dt
-
-  if (!v.stalled && v.speed > FUEL_IDLE_THRESHOLD && v.fuel > 0) {
-    const speedFactor = v.speed * (v.speed / MAX_SPEED)
-    v.fuel = Math.max(0, v.fuel - speedFactor * FUEL_BURN_RATE * SURFACE_FUEL_MULT[surface] * dt)
-  }
+  // Bill the distance actually integrated, including a stalled or declutched
+  // coast. The same base cost applies on ice and at walking speed.
+  const metres = (v.speed / 3.6) * dt
+  v.distance += metres
+  const perKm = FUEL_BASE_PER_KM + v.speed * FUEL_SPEED_PER_KM_KPH * SURFACE_FUEL_MULT[surface]
+  v.fuel = Math.max(0, v.fuel - metres / 1000 * perKm)
 }

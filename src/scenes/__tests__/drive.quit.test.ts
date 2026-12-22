@@ -122,6 +122,32 @@ describe('drive — ending a run with ESC', () => {
     expect(ends[0]!.elapsedMs).toBeGreaterThanOrEqual(1000)
   })
 
+  it('keeps the maximum after braking and meters only actual fuel while the clock runs', () => {
+    const { scene, ends } = drive()
+    startEngine(scene)
+    input.held.add('ArrowUp')
+    for (let i = 0; i < 80; i++) scene.update(50)
+    const peak = scene.vehicle.speed
+    expect(peak).toBeGreaterThan(0)
+    input.held.delete('ArrowUp')
+    input.held.add('ArrowDown')
+    for (let i = 0; i < 40; i++) scene.update(50)
+    expect(scene.vehicle.speed).toBeLessThan(peak)
+    const before = scene.stats
+    input.pause = true
+    scene.update(50)
+    scene.update(60000)
+    press(QUIT_KEY)
+    scene.update(50)
+    press(QUIT_KEY)
+    scene.update(50)
+    const run = ends[0]!
+    expect(run.elapsedMs).toBe(before.elapsedMs)
+    expect(run.driving.topKph).toBe(peak)
+    expect(run.driving.fuelUsed).toBeCloseTo(1 - scene.vehicle.fuel, 12)
+    expect(run.driving).toEqual(before.driving)
+  })
+
   it('can also end a paused run, which asks first too', () => {
     const { scene, ends } = drive()
     startEngine(scene)

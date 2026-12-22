@@ -30,7 +30,7 @@ import {
   TRAFFIC_CORNER_COMFORT_PCT, TRAFFIC_SURFACE_MAX_KPH, TRAFFIC_SURFACE_PACE_PCT,
   TRAFFIC_FOLLOW_TIME_S, TRAFFIC_FOLLOW_UNDERSHOOT_KMH, TRAFFIC_MIN_FOLLOW_GAP_M,
   TRAFFIC_LOOKAHEAD_MAX_M, TRAFFIC_LOOKAHEAD_MIN_M, TRAFFIC_LOOKAHEAD_S,
-  TRAFFIC_LOOKAHEAD_STEP_M,
+  TRAFFIC_LOOKAHEAD_STEP_M, TRAFFIC_QUEUE_ROOM_M, TRAFFIC_QUEUE_GAIN,
 } from '../config.ts'
 
 /**
@@ -185,6 +185,15 @@ export function followTargetKph(gapM: number, ownSpeed: number, leadSpeed: numbe
   // where a vehicle is 6 m long.
   const room = clamp(gapM / TRAFFIC_MIN_FOLLOW_GAP_M, 0, 1)
   return Math.max(0, (leadSpeed - TRAFFIC_FOLLOW_UNDERSHOOT_KMH) * room)
+}
+
+/**
+ * Open a slot for a returning truck, even when both cars already match
+ * speeds. Gradually converge on the gap as a queue slows or speeds up.
+ */
+export function queueSpeedKph(gapM: number, leadSpeed: number): number {
+  const desired = TRAFFIC_QUEUE_ROOM_M + leadSpeed / 3.6 * TRAFFIC_FOLLOW_TIME_S
+  return Math.max(0, leadSpeed + TRAFFIC_QUEUE_GAIN * (gapM - desired))
 }
 
 /**

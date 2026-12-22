@@ -22,6 +22,7 @@
  * Usage:  node scripts/clash-check.mjs [--save-frames]
  */
 import puppeteer from 'puppeteer'
+import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 
 const URL = process.env.ICEROADS_URL ?? 'http://localhost:5174/'
@@ -103,13 +104,12 @@ let allOk = true
 try {
   const page = await browser.newPage()
   await page.setViewport({ width: 1440, height: 1024, deviceScaleFactor: 1 })
-  await page.goto(URL, { waitUntil: 'networkidle0' })
+  const target = new globalThis.URL(URL)
+  target.searchParams.set('tape', '0')
+  await page.goto(target.href, { waitUntil: 'networkidle0' })
   await new Promise((r) => setTimeout(r, 400))
 
-  // The cursor blinks on a 400 ms cycle, so two captures 400 ms apart land on
-  // opposite halves of it and cover both the marker and the gap.
-  for (const [label, waitMs] of [['cursor visible', 0], ['cursor hidden', 400]]) {
-    if (waitMs) await new Promise((r) => setTimeout(r, waitMs))
+  async function check(label) {
     const pixels = await grabFrame(page)
     if (!pixels) throw new Error(`No #game canvas at ${URL}`)
     if (!validate(pixels, label)) allOk = false
@@ -119,6 +119,38 @@ try {
       writeFileSync(name, Buffer.from(dataUrl.split(',')[1], 'base64'))
       console.log(`  saved ${name}`)
     }
+    return pixels
+  }
+  async function tap(key) {
+    await page.keyboard.press(key, { delay: 75 })
+    await new Promise(r => setTimeout(r, 75))
+  }
+  await check('menu')
+  await new Promise(r => setTimeout(r, 400))
+  await check('menu blink')
+  for (const label of ['logbook', 'controls', 'options']) {
+    await tap('ArrowDown')
+    await tap('Enter')
+    const pixels = await check(label)
+    assert.ok(pixels.includes('0,255,255'), 'missing ' + label + ' heading')
+    if (label === 'controls') {
+      await tap('ArrowRight')
+      const next = await check('road guide')
+      assert.ok(next.some((pixel, i) => pixel !== pixels[i]), 'no road guide')
+      assert.ok(next.includes('255,0,0') && next.includes('255,255,0'), 'missing brake colours')
+      await tap('ArrowLeft')
+      assert.deepEqual(await grabFrame(page), pixels, 'left should return to controls')
+    }
+    if (label === 'logbook') {
+      let previous = pixels
+      for (const sub of ['stamps', 'album', 'routes', 'scores']) {
+        await tap('ArrowRight')
+        const next = await check(sub)
+        assert.ok(next.some((pixel, i) => pixel !== previous[i]), 'unchanged page ' + sub)
+        previous = next
+      }
+    }
+    await tap('Escape')
   }
 } finally {
   await browser.close()

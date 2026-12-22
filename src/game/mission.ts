@@ -15,20 +15,23 @@
  */
 
 import {
-  FIRST_TARGET_DIST_M, NEXT_TARGET_RANGE, DELIVERY_TIME_CARRY_PCT,
+  LEG_DISTANCE_M, DELIVERY_TIME_CARRY_PCT,
   PLAN_SLACK, LEG_SLACK_STEP, LEG_SLACK_MAX_CUT,
 } from '../config.ts'
 import { planLeg, type LegPlanOptions, type RoadSampler } from './routeplan.ts'
 
-function hash(n: number): number {
-  let x = (n + 0x9E3779B9) | 0
-  x = Math.imul(x ^ (x >>> 16), 0x85EBCA6B)
-  x = Math.imul(x ^ (x >>> 13), 0xC2B2AE35)
-  return ((x ^ (x >>> 16)) >>> 0) / 0x100000000
+/** Captured before the clock moves on. Never read a live timer to report a past leg. */
+export interface LegResult {
+  index: number
+  distanceM: number
+  elapsedMs: number
+  carriedMs: number
+  nextBudgetMs: number
+  timeLeftMs: number
 }
 
 export interface MissionState {
-  /** Route seed — the leg lengths hang off it, like every other stream. */
+  /** The identity of the road whose clock is being planned. */
   readonly seed: number
   /** Absolute world distance of the current drop-off (metres). */
   targetDist: number
@@ -38,6 +41,8 @@ export interface MissionState {
   timerMs: number
   /** How many deliveries have been completed. */
   deliveryCount: number
+  legElapsedMs: number
+  lastDelivery: LegResult | null
   /** What the current leg was granted, ms — shown on pickup so a veteran can
    *  read the route off the clock, which is the point of the whole thing. */
   lastBudgetMs: number
@@ -78,36 +83,28 @@ export function legSlack(legIndex: number): number {
 }
 
 /**
- * Length of the leg that follows delivery number `deliveryCount`, in metres.
- *
- * Mixed with the route seed. It was `hash(deliveryCount * 71)` with no seed at
- * all, so every route in the game asked for the same sequence of distances —
- * the one procedural stream that was not a function of the route.
- */
-export function nextTargetLengthM(deliveryCount: number, seed: number): number {
-  const [minD, maxD] = NEXT_TARGET_RANGE
-  return minD + (maxD - minD) * hash(deliveryCount * 71 + 23 + seed)
-}
-
-/**
  * The road is injected rather than imported so this module stays pure and the
  * planner can be tested over a road that does not exist. It also keeps the
  * dependency pointing one way: the mission asks the road questions, never the
  * other way round.
  */
 export function createMission(seed: number, road: RoadSampler): MissionState {
+  const budgetMs = legBudgetMs(0, LEG_DISTANCE_M, road, { firstLeg: true })
   return {
     seed,
-    targetDist: FIRST_TARGET_DIST_M,
+    targetDist: LEG_DISTANCE_M,
     legStartDist: 0,
-    timerMs: legBudgetMs(0, FIRST_TARGET_DIST_M, road, { firstLeg: true }),
+    timerMs: budgetMs,
     deliveryCount: 0,
-    lastBudgetMs: legBudgetMs(0, FIRST_TARGET_DIST_M, road, { firstLeg: true }),
+    lastBudgetMs: budgetMs,
+    legElapsedMs: 0,
+    lastDelivery: null,
   }
 }
 
 /** Count the clock down. Never goes below zero. */
 export function tickMission(m: MissionState, dtMs: number): void {
+  m.legElapsedMs += dtMs
   m.timerMs = Math.max(0, m.timerMs - dtMs)
 }
 
@@ -126,18 +123,22 @@ export function isMissionExpired(m: MissionState): boolean {
  * clock jumping backwards.
  */
 export function deliverIfArrived(m: MissionState, distanceM: number, road: RoadSampler): boolean {
-  if (distanceM < m.targetDist) return false
+  if (distanceM < m.targetDist || isMissionExpired(m)) return false
 
   m.deliveryCount++
   const carried = m.timerMs * DELIVERY_TIME_CARRY_PCT
-  const legLength = nextTargetLengthM(m.deliveryCount, m.seed)
   m.legStartDist = m.targetDist
-  m.targetDist = m.targetDist + legLength
+  m.targetDist = (m.deliveryCount + 1) * LEG_DISTANCE_M
   // Planned once, here, and never again: the road ahead does not change under
   // the player, so a per-frame recomputation would be the same answer at a cost.
   // Each leg is planned a little tighter than the one before (`legSlack`).
   m.lastBudgetMs = legBudgetMs(m.legStartDist, m.targetDist, road, { slack: legSlack(m.deliveryCount) })
   m.timerMs = carried + m.lastBudgetMs
+  m.lastDelivery = {
+    index: m.deliveryCount, distanceM: m.legStartDist, elapsedMs: m.legElapsedMs,
+    carriedMs: carried, nextBudgetMs: m.lastBudgetMs, timeLeftMs: m.timerMs,
+  }
+  m.legElapsedMs = 0
   return true
 }
 

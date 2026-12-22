@@ -30,9 +30,10 @@ others. Full numbers in `AGENTS.md` → "Playtest findings, 0.8.1" §4.
 
 ## What this is
 
-**Ice Haul** is a ZX-Spectrum-flavoured micro-simulator of ice-road trucking. Not ETS2 — its ZX hallucination. The fantasy is *risk management*, not speed: tyre pressure, cargo balance, ice patches, wind, fuel, driver fatigue. Every metre is a small decision.
+**Ice Haul** is a ZX Spectrum ice-road trucking micro-simulator. The player runs
+a manual tractor and trailer through an endless series of five-kilometre deliveries.
 
-GitHub repo: `zrebec/icehaul`. Built on **[zx-kit](https://github.com/zrebec/zx-kit)** (npm `zx-kit@^0.46.0`).
+GitHub repo: `zrebec/icehaul`. Built on **[zx-kit](https://github.com/zrebec/zx-kit)** (npm `zx-kit@^0.46.1`).
 
 ## Canvas & resolution
 
@@ -49,9 +50,8 @@ GitHub repo: `zrebec/icehaul`. Built on **[zx-kit](https://github.com/zrebec/zx-
 
 ### Sprite asset contract
 
-- **The JSON catalogue is the only source of objects** — a drawing not in the manifest is not in the
-  game, and no module may hold sprite rows of its own. The last hand-written ones were deleted on
-  2026-09-01.
+- **The JSON catalogue owns the traffic and roadside scenery.** Keep those rows in the
+  manifest assets. The player rig, fuel and brake indicators have separate drawing paths.
 - `src/render/sprites/assets/manifest.json` lists exactly 18 traffic and 15 roadside assets.
 - `.rows.txt` is the inspectable exact pixel grid; validated JSON is the runtime source of truth; native and
   4× PNG are nearest-neighbour previews, never runtime textures.
@@ -68,30 +68,17 @@ GitHub repo: `zrebec/icehaul`. Built on **[zx-kit](https://github.com/zrebec/zx-
 - Traffic drawing, collision and lamp extraction read the same final raster. The contrast contour is
   separate so it cannot become an invisible hitbox.
 
-## HUD layout target (matches `first_impression.png`)
+## HUD layout
 
-```
-┌────────────────────────────────┐ rows 0–3   (status bar, 4 cells / 32 px)
-│SCORE 002350       DIST 12.3km │
-│                               │
-│TIME 02:47       ICE AHEAD     │
-│                               │
-├────────────────────────────────┤
-│                                │ rows 4–14  (drive viewport, 11 cells / 88 px)
-│     <pseudo-3D road scene>     │   sky ~25%, road ~75%
-│                                │
-├────────────────────────────────┤
-│E▮▮▮▮F   │    ◯ RPM    │ FREE  │ rows 15–23 (HUD, 9 cells / 72 px)
-│RPM ▮▮▮▮▮│   RPM 0850  │ DRIVE │ 3 equal panels: drivetrain | tach+speed | mission
-│GEAR 3/5 │   SPD  47    │       │
-│GRIP ▮▮▮▮│             │       │
-└────────────────────────────────┘
-   85 px      85 px     86 px
-```
-
-HUD has **3 equal-width panels** (256/3). Left ("drivetrain") panel, top→bottom: **FUEL** bar, **RPM** bar, **GEAR** (current/total), **GRIP** bar — with short labels. Centre ("tachometer") panel: an **rpm dial** (needle = real engine revs, reddens at redline) plus a numeric **RPM** (real revs) and numeric **SPD** (km/h). Right: mission info placeholder. Status bar is **4 rows** — no "ICE TRUCKER" title.
-
-> The centre panel was the **speed dial** until the lugging rework — it became a **tachometer** (Fox idea 2.5, the "tach dial + prominent speed number" middle ground) so you can read real revs and see when you're lugging a too-tall gear. The left **RPM bar** now shows the raw ratio and CAN drop to 0 bars when lugging.
+- Rows 0–1 hold the top bar. The first row reserves the centre for a fuel guide
+  or following progress. Brake advice takes priority over the general warnings
+  in row two. Low fuel stays visible alongside urgent braking.
+- Rows 2–14 are the 104 px viewport. Project traffic and signs against the same
+  road. Compute one articulation per tick after the vehicle step. Both masks,
+  tyre spray, lamps and drawing consume that pose.
+- Rows 15–23 contain three panels. Fuel percentage, revs, gear and grip are on
+  the left, the tachometer with clutch target and speed is in the middle, and
+  the next delivery distance, timer and weight are on the right.
 
 | Widget | zx-kit function |
 |--------|-----------------|
@@ -101,16 +88,36 @@ HUD has **3 equal-width panels** (256/3). Left ("drivetrain") panel, top→botto
 | GEAR | `drawText` — current gear in `B_CYAN` (`B_RED` flash on a synchro-refused shift), `/N` total in `WHITE`. |
 | GRIP | `drawSegmentedBar` (horizontal, single 6-seg bar). 3-stop gradient `[B_RED, B_YELLOW, B_GREEN]`. |
 | Star field | Hand-plotted `STAR_POSITIONS` table (~17 points for compact sky). |
-| Warning text `ICE AHEAD` | `drawTextCentered` + blink toggle in drive scene. |
+| Brake warning | `brakeWarning` feeds both `drawTopBar` and `drawBrakeSigns`. |
 | Kerb stripes | Pole-Position-style alternating `B_WHITE`/`B_YELLOW`, perspective-scaled width. |
 
-## Gameplay model (decided)
+## Runtime and persistence
 
-- **Progression**: campaign + save. A series of seasonal routes, increasing difficulty, unlockable rigs/routes. Highscore table per route.
-- **Decisions UX**: hybrid.
-  - **Pit-stop scene** between segments — large decisions: tyre choice, cargo lashing, fuel fill, rest.
-  - **Real-time in-drive** — small switches: heater, wipers, headlight high-beam, CB radio. Bound to number keys / gamepad shoulders. The risk is taking eyes off the road.
-- **Audio**: AY engine drone modulated by RPM during drive + beeper SFX (warning beep, gear shift, ice crack, low-fuel chirp). AY tracker music for menus/intro/pit-stop only.
+- Cold boot opens `loading`. The first key unlocks audio and starts side A.
+  Sound, the border and the bitmap share one clock. Without audio use monotonic
+  elapsed time. The loading scene owns the outer canvas and removes it on exit.
+- The menu replaces itself with `drive`. After a surviving tick the drive evaluates
+  traffic rewards, collects any can and calls `advanceProgress` once. The receipt
+  belongs to the completed leg. The live mission already points to the next one.
+- A delivery pushes its illustration, replaces that overlay with a countdown,
+  then pops back to the same drive. Only the top scene updates. Skip lower
+  renders, debug and deferred glow when a full-screen postcard covers the road.
+  A loss replaces the drive with results. Escape-confirmed quit returns to the menu.
+- Sample the truck's peak speed and fuel debit immediately after integration.
+  Observe overtakes only after surviving collision checks. Keep the vehicle count
+  independent of the scoring tracker. The trip meter closes each leg against
+  the same run snapshot the logbook receives.
+- On both depot and loss screens, only a new Enter can leave the report. The S
+  key redraws the current page offscreen at 4× for download, omitting the control
+  hints. Do not copy the scanline-filtered display into the exported picture.
+- Use the existing zx-kit profiles. `iceroads-prefs` owns the three settings,
+  `iceroads-logbook` owns the album, stamps, cumulative metrics and per-seed bests.
+  One `startRun()` callback handles both delivery and final snapshots by delta.
+  Completed runs compete under `iceroads-northern-lights`. Keep the old
+  `iceroads` high score slot read-only.
+- The automated traffic driver lives under `scripts/qa/`. Its production scene
+  sees keyboard input and the actual road, AI and collision masks. The practice
+  page never invokes the save callbacks. Keep the driver out of the shipped bundle.
 
 ## Module layout (current)
 
@@ -119,10 +126,21 @@ src/
   main.ts                 canvas bootstrap, debug modes, scene loop, audio-on-gesture
   config.ts               re-exports grouped settings from settings/
   scenes/
-    intro.ts              native .scr title + remembered options
+    loading.ts            original side A and border lifecycle
+    intro.ts              title, controls, road guide and options
+    logbook.ts            driver profile, stamps, gallery, routes and scores
+    delivery.ts           depot receipt and return countdown
+    report.ts             report navigation and PNG export
+    drivingReport.ts      photo framing, driving figures and closest pass
     drive.ts              simulation and production render composition
     gameover.ts           results and route identity
   game/
+    trailer.ts            hitch dynamics and reaction on tractor
+    braking.ts            mixed-surface advisory braking distance
+    progress.ts           pickups, mileage, timer and delivery settlement
+    maneuvers.ts          one follow or pass award per vehicle
+    overtakes.ts          unique vehicles passed and the smallest safety margin
+    logbook.ts            versioned statistics, stamps and album
     road.ts               deterministic surfaces and curvature
     roadside.ts           pure seeded bands/clusters, lamps and signs
     traffic.ts            spawner and car-following state
@@ -137,8 +155,11 @@ src/
     roadsideRaster.ts     fractional scenery scale/cache and LOD selection
     vehicleContour.ts     non-colliding outline/contact shadow
     vehicleGlow.ts        post-scanline lamp bloom
-    truck.ts              articulated player truck and collision masks
+    tapeBorder.ts         video raster from tape pulse transitions
+    postcards.ts          native SCR catalogue and decoded screens
+    truck.ts              player geometry exports
     sprites/
+      playerTruck.ts      9 × 9 articulated poses, collision and tyre masks
       catalog.ts          strict manifest/JSON loader
       assets/             33 validated row grids, JSON and PNG previews
     debug/
@@ -146,6 +167,8 @@ src/
       trafficMatrix.ts    real traffic renderer contact sheet
       sceneryMatrix.ts    isolated LOD and real seeded placement sheets
 scripts/
+  art/                    original postcard drawings and screen checks
+  qa/                     live drive harness and practice page
   author-lod-sprites.py   deterministic authoring + official validation/export
   traffic-matrix.mjs      traffic capture set, including real LOD boundaries
   scenery-matrix.mjs      scenery capture set and benchmark placements
@@ -170,8 +193,8 @@ Do not preemptively upstream. One game is not a pattern.
 - **Singleton state in zx-kit modules** (`audio`, `ay`, `input`, `ui` bar registry) is fine for a single-canvas game. Don't try to multi-instance them.
 - **TypeScript strict.** No `any`. All ink/paper params typed as `SpectrumColor`.
 - **Game-pixel coords everywhere.** `setupCanvas` applies `ctx.scale(4, 4)` — never call `ctx.scale` again.
-- **Frame loop**: fixed-`dt` ticks for physics (vehicle, weather), variable-`dt` for animation/render. Pass `dt` (ms) into every `tick*` function.
-- **Scene stack** (`zx-kit/src/scene.ts`): drive scene is the long-running one; pitstop and pause `pushScene` on top so the underlying drive scene freezes via `onPause`.
+- **Frame loop** uses elapsed milliseconds clamped to 50 ms. Pass `dt` into every `tick*` function.
+- **Scene stack** uses zx-kit for depot overlays. Manual pause and quit confirmation are states within the drive scene.
 - **Save** via `zx-kit/src/save.ts` profile. Bump `version` and write a `migrate` whenever the saved-state shape changes.
 - **i18n** via `pickLocale` from `zx-kit/src/i18n.ts`. UI strings go through `L.STR_*`. English is the source-of-truth locale; Slovak follows.
 
@@ -182,6 +205,12 @@ npm install
 npm run dev                                # vite dev server on localhost:5174
 npm test                                   # vitest
 npm run build                              # production bundle (tsc + vite)
+node scripts/tape-check.mjs                # cold boot and original picture
+node scripts/clash-check.mjs               # menu and profile pages
+node scripts/postcard-check.mjs            # native gallery round trip
+node scripts/depot-check.mjs               # dev only, live handover
+node scripts/report-check.mjs              # dev only, 10 km, crash and PNGs
+node scripts/journey-check.mjs --records   # damaged and inaccessible saves
 node scripts/screenshot.mjs out.png        # headless capture of canvas bitmap (dev server must be running)
 node scripts/drive-shot.mjs out.png 8      # starts the engine, drives, asserts the truck actually moved
 node scripts/traffic-matrix.mjs matrix     # traffic contact sheets — the renderer comparison harness
@@ -195,6 +224,10 @@ node scripts/frame-delta.mjs "<query>" "<extra>"   # what actually changed betwe
 **URL switches** (dev server or the deployed build):
 
 ```
+?tape=0              skip the cold boot
+?tape=data           start directly at SCREEN$ on the first key
+?postcard=5          inspect the album without reading or writing player data
+?truckMatrix=1       81 poses, optionally with &brake=1
 ?seed=1443866        a specific route; no parameter means today's daily route
 ?matrix=1            the traffic contact sheet instead of the game
 ?matrix=1&lod=1      real far/mid and mid/near handover frames, tier labelled in each cell
@@ -226,7 +259,7 @@ deploy fails like that, check these two action versions FIRST.
 - **ArrowUp** — throttle
 - **ArrowDown** — brake
 - **ArrowLeft / ArrowRight** — steer
-- **D** — shift up · **A** — shift down (manual 5-speed gearbox)
+- **Shift** — clutch. Hold it for **D** to shift up or **A** to shift down.
 - **ENTER (hold ~1.8 s)** — crank the engine to start / restart a stalled engine; releasing early resets the crank. `STARTING...` overlay while cranking (`CRANK_NEEDED_MS = 1800` in `config.ts`).
 - **ESC** — end the run and return to the title menu (`QUIT_KEY` in `scenes/drive.ts`). Before the
   engine starts it ends at once; while driving or paused it asks `END THIS RUN?` — ESC again ends,
@@ -258,15 +291,13 @@ deploy fails like that, check these two action versions FIRST.
 
 RPM is **proportional to road speed** (`rpm = speed / gear.to`, like a real engine) and shown raw, so a too-tall gear reads low (down to 0 bars) and the engine lugs. The model lives in `config.ts` (`GEARS`, `LUG_RPM`, `BOG_RPM`, `BOG_FLOOR`, `RPM_DISPLAY_REDLINE`, `STALL_GRACE_MS`, `REDLINE_RPM`, `REDLINE_BURN_MS`, `OVERREV_ENGINE_BRAKE`, …) and `game/vehicle.ts` (`v.stalled`, `v.stallWarning`, `v.redlineWarning`, `v.stallCause`); RPM also drives engine pitch in `audio/engine.ts`.
 
-**First-person view** — the road scrolls toward you. Manage speed *before* ice: `SURFACE_GRIP.ice`
-is 0.25, steering is weak and lateral velocity persists, so a slide keeps going. The top bar warns
-twice — `ICE 120m >>` before a hazard, and `CURVE 90m <` for a sharp bend once you are already on
-something slippery, which the first warning deliberately goes quiet for.
+**Braking advice** uses the actual mass and road resistance. Keep the 40 km/h steady
+ice test green at maximum curvature. The advice changes neither throttle nor steering.
 
-**Ice in a bend is survivable but only just:** 40 km/h at the sharpest curvature, and braking halves
-that. Slowing down always works, which was not true before 0.4.0 — see `AGENTS.md`.
+## Historical phased roadmap
 
-## Phased roadmap
+The table below records earlier plans and intermediate states. Use the runtime notes above
+and [ROADMAP.md](ROADMAP.md) for the current game.
 
 Each phase is self-contained, ends with a runnable build, and leaves the previous scene playable. Time estimates assume part-time work with AI assistance.
 

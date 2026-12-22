@@ -1,10 +1,22 @@
 # Ice Haul Roadmap
 
-Status as of 0.24.0 (4 September 2026). Detail lives in
-[docs/simulation.md](docs/simulation.md) and [docs/graphics.md](docs/graphics.md); the reasoning
-and the measurements behind every line here are in [AGENTS.md](AGENTS.md).
+The Northern Lights branch builds on 0.26.0. See the [driver's manual](docs/manual.md)
+for the current rules and [AGENTS.md](AGENTS.md) for playtest measurements.
 
 ## Done
+
+**Northern Lights** — play the original side A from a cold boot, then choose START,
+LOGBOOK, CONTROLS or OPTIONS. The logbook records route bests, six stamps and 14 native
+pictures across deliveries and endings. The earlier score table remains available.
+
+**Five-kilometre deliveries** — a distance charge keeps fuel in play at low speed.
+Each leg has three ordinary cans and one detour. The planner accounts for traffic,
+the tightening schedule and expected pickups. At the depot, time carries over in
+full and the countdown resumes the same rig and traffic.
+
+**Following and overtaking** — stable identities limit awards to one per vehicle.
+A steady 200 m earns 20 points. A clean pass with a safe return earns 25.
+Braking signs account for load, speed, terrain and curvature.
 
 **Graphics pass** — all six traffic vehicles hand-drawn as ZX-style sprites (rear-view
 same-direction cars, minis, narrow 12×8 cars and buses; oncoming cars and buses with
@@ -15,7 +27,7 @@ than a shrunken car; a hyperbolic growth curve makes size read as distance acros
 whole approach. Lamp bloom composites over the finished frame.
 
 **Player truck** — revisited after traffic stabilised, as planned. Now a 40×64
-articulated road train with five cab and five trailer poses, and the visual overlays
+articulated road train with nine cab and nine trailer poses, and the visual overlays
 are separated from the collision mask: each pose carries its own, and `drive.ts` sends
 the same pose to drawing, particles and both collision paths.
 
@@ -34,8 +46,8 @@ drawings, held to that by a test. Roadside placement is a seeded band and cluste
 route has its own landscape. Both approaches are now guarded against handover jumps and against
 holding one drawing too long.
 
-**Cab articulation and load** — the joint is driven by lateral velocity rather than by the arrow
-key, so the intermediate poses are real, and the three mass multipliers finally reach the steering.
+**Trailer dynamics** — yaw and swing rate feed a lateral reaction back into the
+tractor. Lifting the throttle helps the trailer settle before the next bend.
 
 **Traffic density that grows with the run** — spacing falls linearly from its starting value to a
 floor as total distance travelled rises, across deliveries rather than resetting at each. The shape
@@ -51,19 +63,13 @@ one per cent over 600 frames rather than the frame you happened to sample; colli
 
 ## Next
 
-- **Nine cab and trailer poses instead of five.** Yaw is continuous and the pose is one of five,
-  which is the "jumpy" the owner reported. Authoring work, and it does not touch the
-  no-rotated-sprites rule — but collision masks are cab × trailer combinations, so nine poses is
-  81 masks. Check the cache and the module load time first.
+- **Playtest the return after an overtake and the clock.** The automated driver
+  has little time in hand on the first leg of 1443866 and second leg of 1327161.
 - **A playtest of the density ramp and the per-type surface speeds.** The road now fills up as a
   run goes on, starts with traffic already on it, and a bus is much slower than a car on ice and
   slower still on sand. Two things want a verdict rather than a measurement: whether a car on ice
   at 30 km/h should be nearer the 35-40 originally asked for, which trades against how early the
   brake lights warn; and whether one run in three opening with an empty view is too many.
-- **A local best per route.** Nothing stores a score against a seed, so the daily route cannot be
-  beaten. The save profile already exists.
-- **Canisters placed where a detour costs something.** Below 87 km/h the road hands out more fuel
-  than the truck burns, so fuel is not currently a resource at any speed worth driving.
 - **Rollover as a failure mode**, now that mass reaches the steering. Peak lateral acceleration is
   0.60–0.79 g today against a real loaded artic's 0.30–0.40 g limit.
 
@@ -74,8 +80,7 @@ one per cent over 600 frames rather than the frame you happened to sample; colli
 - Distance fog, then night.
 - Save state and a limited rewind: three per run, shown on the HUD beside fuel. The world
   is a pure function of seed and distance, so a snapshot is under a kilobyte.
-- Split the title into TITLE, CONTINUE and OPTIONS screens — the panel cannot grow past
-  six rows without eating the truck.
+- Consider a CONTINUE option together with a resumable save.
 - A traffic-density sweep, so `docs/seeds.md` can record measurements instead of feelings.
 - Lane intent, overtaking windows and explicit despawn states — but not during a graphics
   pass, and not before deterministic tests exist for two same-direction vehicles spawning

@@ -11,12 +11,12 @@ import {
   TRAFFIC_WARMUP_M, TRAFFIC_WARMUP_KPH,
   TRAFFIC_SAME_DIR_PCT, TRAFFIC_SAME_SPEED, TRAFFIC_ONCOMING_SPEED,
   TRAFFIC_START_M, TRAFFIC_MIN_SPAWN_GAP_M,
-  TRAFFIC_FOLLOW_BRAKE_KMH_S,
+  TRAFFIC_FOLLOW_BRAKE_KMH_S, TRAFFIC_MIN_FOLLOW_GAP_M,
   TRAFFIC_CAUTION_RANGE, TRAFFIC_VIGOUR_RANGE,
   TRAFFIC_PLAN_INTERVAL_MS, TRAFFIC_BRAKE_LAMP_HOLD_MS,
 } from '../config.ts'
 import {
-  chooseTargetKph, followTargetKph, stepSpeed, type Obstacle,
+  chooseTargetKph, followTargetKph, queueSpeedKph, stepSpeed, type Obstacle,
 } from './trafficDriver.ts'
 import type { RoadSampler } from './safespeed.ts'
 import type { LodTier } from '../render/vehicleLod.ts'
@@ -64,6 +64,10 @@ export interface TrafficVehicle {
  * a caution factor for it.
  */
 export interface DrivenVehicle extends TrafficVehicle {
+  /** Stable spawn index in this run, even after retiring old vehicles. */
+  readonly id: number
+  /** A player cut-in forced this driver into emergency braking. Latched for scoring. */
+  forcedBrake: boolean
   /**
    * The speed it wants, as drawn at spawn. Split from `speed` because until
    * traffic learned to brake, a vehicle the follow guard slowed never got its
@@ -123,14 +127,18 @@ export function trafficSpacingAt(distM: number): number {
 }
 
 let _vehicles: DrivenVehicle[] = []
+let nextId = 0
 let _nextSpawnDist = TRAFFIC_START_M
 let _seed = 0
 
 export function resetTraffic(seed: number): void {
   _seed = seed
   _vehicles = []
+  nextId = 0
   _nextSpawnDist = TRAFFIC_START_M - TRAFFIC_WARMUP_M
   warmUpTraffic()
+  // The driver only becomes responsible once the key is turned.
+  for (const v of _vehicles) v.forcedBrake = false
 }
 
 /**
@@ -193,15 +201,8 @@ export function followPlayerSpeed(
 }
 
 function spawnVehicle(): void {
-  // `_vehicles` is **never pruned**, which is what makes this a monotonic spawn
-  // counter and every roll below reproducible. Denser traffic makes dropping
-  // `gone` vehicles look attractive — over 22 km the array now reaches a few
-  // hundred rather than about a hundred — and doing it would silently restart
-  // the roll sequence, so two runs of one seed would stop agreeing. It is not
-  // worth it either: three loops over a few hundred small objects is nothing
-  // against a game measured at under 4% of one core. `rollSequenceFor` in
-  // `traffic.test.ts` fails the day someone tries.
-  const idx = _vehicles.length
+  // Keep the seed rolls independent of distance and of the live set.
+  const idx = nextId++
   const h1 = hash(idx * 59 + 7 + _seed)
   const h2 = hash(idx * 73 + 13 + _seed)
   const h3 = hash(idx * 41 + 29 + _seed)
@@ -258,6 +259,7 @@ function spawnVehicle(): void {
   }
 
   _vehicles.push({
+    id: idx, forcedBrake: false,
     spawnDist: at,
     distM: at,
     x, speed, dir, type, gone: false,
@@ -301,18 +303,31 @@ export function tickTraffic(
   dtMs: number,
   road?: RoadSampler,
 ): void {
-  const dt = dtMs / 1000
-
   while (_nextSpawnDist < playerDist + 500) {
     spawnVehicle()
   }
+
+  stepFleet(_vehicles, playerDist, playerX, playerSpeed, dtMs, road)
+}
+
+/** Integrate only the supplied vehicles. The route test can inspect an
+ * overtaking window on copies without consuming a single future spawn. */
+export function stepFleet(
+  vehicles: DrivenVehicle[], playerDist: number, playerX: number,
+  playerSpeed: number, dtMs: number, road?: RoadSampler,
+): void {
+  const dt = dtMs / 1000
+  // A truck astride the centre line still occupies the right lane. Once it
+  // is fully across, traffic may continue in its own lane.
+  const inLane = playerX >= -0.25 && playerX <= 1.25
+  const priorPlayerM = playerDist - playerSpeed / 3.6 * dt
 
   // Oncoming traffic is deliberately untouched — Fox's call. Whatever it does
   // with its brakes happens behind lamps that face away from the player, so it
   // would be work nobody could see, and slowing it would quietly make the road
   // safer.
   const same: DrivenVehicle[] = []
-  for (const v of _vehicles) {
+  for (const v of vehicles) {
     if (v.gone) continue
     if (v.dir === 'same') { same.push(v); continue }
     v.distM -= (v.speed / 3.6) * dt
@@ -331,18 +346,40 @@ export function tickTraffic(
     v.planMs -= dtMs
     if (v.planMs <= 0) {
       v.planMs += TRAFFIC_PLAN_INTERVAL_MS
-      const obstacles: Obstacle[] = [{ gapM: playerDist - v.distM, speedKph: playerSpeed }]
+      const obstacles: Obstacle[] = []
       const leader = same[i + 1]
       if (leader) obstacles.push({ gapM: leader.distM - v.distM, speedKph: leader.speed })
       v.targetKph = chooseTargetKph(road ?? null, v.distM, v.speed, v.cruise, v, obstacles)
+      // Spacing between moving AI vehicles is independent of the reaction
+      // to the player. Keep the existing roadless warm-up and spawn stream.
+      if (road && leader) {
+        v.targetKph = Math.min(v.targetKph, queueSpeedKph(leader.distM - v.distM, leader.speed))
+      }
+      if (inLane) {
+        const gap = playerDist - v.distM
+        const follow = followTargetKph(gap, v.speed, playerSpeed)
+        if (follow < v.targetKph) {
+          // A road hazard or the bus in front can already be doing the braking.
+          // Count only a sudden drop the player's return actually caused.
+          if (gap < Math.max(TRAFFIC_MIN_FOLLOW_GAP_M, v.speed / 3.6 * 1.5)
+            && v.speed - follow > 6) v.forcedBrake = true
+          v.targetKph = follow
+        }
+      }
     }
 
     const step = stepSpeed(v.speed, v.targetKph, v.cruise, v, dtMs)
     v.speed = step.speedKph
-    // Held rather than read raw: a driver does not lift off the pedal the instant
-    // they are down to speed, and Fox asked for the lamps to stay on a few metres
-    // into the surface they braked for.
-    v.brakeLampMs = step.braking
+    // A follower which was behind at the start of this tick can never
+    // drive through the tail, even when the player stops between plans.
+    const gapBefore = priorPlayerM - v.distM
+    if (inLane && gapBefore > 0 && v.speed > playerSpeed
+      && v.distM + v.speed / 3.6 * dt > playerDist - Math.min(1, gapBefore)) {
+      v.speed = playerSpeed
+      v.targetKph = Math.min(v.targetKph, playerSpeed)
+      v.forcedBrake = true
+    }
+    v.brakeLampMs = step.braking || v.speed < step.speedKph
       ? TRAFFIC_BRAKE_LAMP_HOLD_MS
       : Math.max(0, v.brakeLampMs - dtMs)
     v.braking = v.brakeLampMs > 0
@@ -350,6 +387,11 @@ export function tickTraffic(
 
     if (v.distM < playerDist - 100) v.gone = true
   }
+
+  // Keep the live set small without changing the seeded spawn sequence.
+  let live = 0
+  for (const v of vehicles) if (!v.gone) vehicles[live++] = v
+  vehicles.length = live
 }
 
 /**
@@ -358,12 +400,13 @@ export function tickTraffic(
 export function getVisibleTraffic(
   cameraDist: number,
   visibleRange: number,
-): readonly TrafficVehicle[] {
-  const result: TrafficVehicle[] = []
+  behindM = 10,
+): readonly DrivenVehicle[] {
+  const result: DrivenVehicle[] = []
   for (const v of _vehicles) {
     if (v.gone) continue
     const dz = v.distM - cameraDist
-    if (dz < -10 || dz > visibleRange) continue
+    if (dz < -behindM || dz > visibleRange) continue
     result.push(v)
   }
   return result

@@ -32,15 +32,22 @@ export type RunRecord = HighScoreEntry<RunRecordExtra>
  */
 export const DRIVER_NAME = 'DRIVER'
 
-/** Storage namespace: the table lands in `zxkit:iceroads:hiscore`. */
-export const HISCORE_KEY = 'iceroads'
+/** Preserve pre-Northern Lights scores under their original key, read-only. */
+export const HISCORE_KEY = 'iceroads-northern-lights'
 
-const table = createHighScores<RunRecordExtra>({
-  key: HISCORE_KEY,
-  // A hand-edited or older row without a usable seed is dropped on load,
-  // rather than shown as a best run nobody can replay.
-  validateExtra: (entry) => isRouteSeed(entry.seed),
-})
+function competition(key: string) {
+  return createHighScores<RunRecordExtra>({
+    key,
+    validateExtra: entry => isRouteSeed(entry.seed) && typeof entry.score === 'number' && entry.score > 0,
+  })
+}
+
+const table = competition(HISCORE_KEY)
+const archive = competition('iceroads')
+
+export function historicalRuns(): RunRecord[] {
+  return loadHighScores(archive)
+}
 
 /** What happened to one finished run. */
 export interface RecordOutcome {

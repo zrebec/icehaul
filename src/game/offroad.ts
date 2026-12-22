@@ -35,12 +35,10 @@ export function checkTruckOffroad(
   let minMarginRight = Infinity
 
   for (let row = 0; row < truckPixelMask.height; row++) {
-    const screenY = truckDrawY + row
-    const edges = getEdges(screenY)
-    if (!edges) continue
-
     const maskRow = truckPixelMask.rows[row]!
     if (maskRow.length === 0) continue
+    const edges = getEdges(truckDrawY + row)
+    if (!edges) continue
 
     const outerLeft = edges.leftRoad - edges.kerbW
     const outerRight = edges.rightRoad + edges.kerbW

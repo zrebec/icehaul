@@ -40,7 +40,7 @@ import {
   PLAN_EXPECTED_CANISTER_PCT, PLAN_FIRST_LEG_BONUS_S, PLAN_SLACK,
   PLAN_START_ALLOWANCE_S, PLAN_TRAFFIC_ALLOWANCE_S_PER_KM,
   PLAN_PACE_MAX_KMH, PLAN_PACE_MIN_KMH,
-  CANISTER_SPACING_M, CANISTER_TIME_BONUS_S,
+  CANISTERS_PER_LEG, LEG_DISTANCE_M, CANISTER_TIME_BONUS_S,
   SURFACE_BRAKE,
 } from '../config.ts'
 import { safeSpeedKph, type RoadSampler } from './safespeed.ts'
@@ -135,8 +135,7 @@ export interface LegPlanOptions {
  *
  * `idealTimeS x slack`, plus what the plan cannot see (a standing start, traffic
  * it does not model), **minus the time the road is about to hand back**: each
- * canister is worth {@link CANISTER_TIME_BONUS_S}, and at today's spacing that is
- * +14.3 s per kilometre — more than the surplus this feature exists to remove.
+ * canister is worth {@link CANISTER_TIME_BONUS_S} and a leg has four of them.
  * Budgeting for a share of them (never all — see `PLAN_EXPECTED_CANISTER_PCT`)
  * is what stops the bonus from quietly undoing the clock.
  *
@@ -153,7 +152,7 @@ export function planLeg(
   const km = lengthM / 1000
   const idealTimeS = profileTimeS(speedProfile(startM, endM, road), lengthM)
 
-  const expectedCanisters = lengthM / CANISTER_SPACING_M
+  const expectedCanisters = lengthM / LEG_DISTANCE_M * CANISTERS_PER_LEG
   const canisterCreditS = expectedCanisters * CANISTER_TIME_BONUS_S * PLAN_EXPECTED_CANISTER_PCT
 
   const raw = idealTimeS * (opts.slack ?? PLAN_SLACK)

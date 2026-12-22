@@ -1,6 +1,6 @@
 import {
   C, beep, flashBorder, isHeld, getAudioContext, consumePause,
-  playPattern, drawTextCentered,
+  drawTextCentered,
   createParticleSystem, emitParticles, tickParticles, renderParticles,
   type ParticleSystem, type Scene, type SpectrumColor,
 } from 'zx-kit'
@@ -12,12 +12,10 @@ import {
   EDGE_MARGIN_WARN_PX,
   LOW_FUEL_WARN, LOW_FUEL_CRITICAL,
   LOW_FUEL_BEEP_COOLDOWN_S, LOW_FUEL_CRIT_BEEP_COOLDOWN_S,
-  DELIVERY_FUEL_REFILL, DELIVERY_SCORE,
   OFFROAD_CRASH_SEVERITY, OFFROAD_TIMEOUT_S, CRASH_ANIM_MS,
-  TRAFFIC_COLLISION_DEPTH_M,
+  TRAFFIC_COLLISION_DEPTH_M, FOLLOW_BONUS, PASS_BONUS,
   CRANK_NEEDED_MS, CANISTER_TIME_BONUS_S,
   TRUCK_WEIGHT_T, TRUCK_WEIGHTS_T,
-  MAX_LATERAL_V,
 } from '../config.ts'
 import {
   createVehicle, tickVehicle, massAccelMult,
@@ -42,24 +40,28 @@ import {
 } from '../render/sprites/playerTruck.ts'
 import { clearPendingGlow, pendingGlow } from '../render/vehicleGlow.ts'
 import { drawHUD } from '../render/hud.ts'
-import { drawTopBar } from '../render/topbar.ts'
+import { brakeWarning } from '../game/braking.ts'
+import { drawBrakeSigns } from '../render/brakeSigns.ts'
+import { drawTopBar, fuelGuide } from '../render/topbar.ts'
 import { startEngine, updateEngine, stopEngine, muteEngine, unmuteEngine } from '../audio/engine.ts'
 import { checkCanisterPickup, getVisibleCanisters, resetCanisters } from '../game/canisters.ts'
 import { getRoadsideObjects } from '../game/roadside.ts'
 import { tickTraffic, getVisibleTraffic, resetTraffic } from '../game/traffic.ts'
 import { computeRoadEdges } from '../game/roadgeometry.ts'
 import {
-  addMissionTime, createMission, tickMission, deliverIfArrived, isMissionExpired, remainingM,
+  isMissionExpired, remainingM, type MissionState,
 } from '../game/mission.ts'
 import type { RoadSampler } from '../game/routeplan.ts'
-import { createScore, accrueScore, addScoreBonus } from '../game/score.ts'
-import type { RunSummary } from '../game/runStats.ts'
+import { createManeuvers, trackManeuvers } from '../game/maneuvers.ts'
+import { createProgress, advanceProgress } from '../game/progress.ts'
+import { earnedStamps } from '../game/stamps.ts'
+import { createTripMeter, type DeliveryReport, type RunStats, type RunSummary } from '../game/runStats.ts'
 import {
   aabbOverlap, checkTruckOffroad, checkTruckTrafficCollision, pixelMaskBounds, rasterBounds,
   type Bounds, type OffroadResult,
 } from '../game/offroad.ts'
 import { debugMode, debugWantsCollision, pushDebugBox, setDebugFacts } from '../render/debug/overlay.ts'
-import { trafficClosingPerFrame, trafficSweepDepths } from '../game/collisionSweep.ts'
+import { rearApproach, trafficClosingPerFrame, trafficSweepDepths } from '../game/collisionSweep.ts'
 
 function hash(n: number): number {
   let x = (n + 0x9E3779B9) | 0
@@ -101,7 +103,7 @@ function emitWheelSpray(
   }
 }
 
-/** Pose index as `n/5`, so the debug readout says how many steps exist. */
+/** Signed pose index and the current number of drawings. */
 function state(angle: number): string {
   return `${angle > 0 ? '+' : ''}${angle}/${PLAYER_TRUCK_ANGLES.length}`
 }
@@ -111,6 +113,13 @@ type DriveState = 'waiting' | 'playing' | 'paused' | 'crashing' | 'confirmQuit'
 /** The key that ends a run early. Asked twice, so one stray press costs nothing. */
 export const QUIT_KEY = 'Escape'
 
+/** Read-only instruments for the real-input route tests and local test drive. */
+export interface DriveScene extends Scene {
+  readonly vehicle: Readonly<Vehicle>
+  readonly mission: Readonly<MissionState>
+  readonly stats: RunStats
+}
+
 /**
  * @param onRunEnd - Called once, when the run is over: by a game over, or by
  *   the player ending it with {@link QUIT_KEY} (`reason: 'quit'`).
@@ -118,11 +127,13 @@ export const QUIT_KEY = 'Escape'
 export function createDriveScene(
   onRunEnd: (stats: RunSummary) => void,
   gameSeed: number,
-): Scene {
+  onDelivery?: (report: DeliveryReport) => void,
+): DriveScene {
   const v: Vehicle = createVehicle()
   const truckArticulation = createPlayerTruckArticulation()
   let elapsedMs = 0
-  const score = createScore()
+  let iceM = 0
+  let fewestCans = Infinity
   let blinkPhase = true
   let blinkAccum = 0
   let engineStarted = false
@@ -150,6 +161,7 @@ export function createDriveScene(
   resetCanisters((gameSeed + 2) >>> 0)
 
   let driveState: DriveState = 'waiting'
+  let covered = false
   // Where to go back to when the player answers no to "end this run?".
   let stateBeforeQuit: 'playing' | 'paused' = 'playing'
   // Set by the key listener, acted on in update(), so a scene change never
@@ -160,9 +172,8 @@ export function createDriveScene(
   // Both are inert unless the clutch (SHIFT) is held; see game/vehicle.ts.
   let shiftUpQueued = false
   let shiftDownQueued = false
-  // Clutch pedal. A LEVEL, not an edge: the skill is *when you let it out*, so the
-  // physics needs the held state every tick, not a one-shot. Read from the event
-  // rather than isHeld() because zx-kit's input map is arrow/letter keys only.
+  // The clutch is held until release. Track it alongside the shift keys so
+  // menu resets cannot release the pedal and force an unexpected bite.
   let clutchHeld = false
   // ENTER ignition — crank the engine (hold to start). wasStalled tracks audio transition.
   let restartQueued = false
@@ -174,8 +185,6 @@ export function createDriveScene(
   let lastBuzzS = -1
   let gearBlockFlashMs = 0
   let braking = false
-  /** Canisters picked up this run — a game-over statistic, not a game rule. */
-  let canistersCollected = 0
   // Debug: W cycles gross weight (10/20/30 t) so the mass→accel effect is feelable
   // before the cargo system exists. 20 t = default = today's tuned feel.
   let weightT: number = TRUCK_WEIGHT_T
@@ -189,6 +198,11 @@ export function createDriveScene(
   // Only Enter or S starts the game — not Command, not any random key.
   // While playing, A/D queue a gear shift; ENTER cranks a stalled engine.
   window.addEventListener('keydown', (e: KeyboardEvent) => {
+    // During a depot stop, the pedal can move even while the vehicle is
+    // frozen. Keep the physical level until keyup or blur. Menu input is
+    // cleared twice during a stop and cannot tell us whether Shift is down.
+    if (e.key === 'Shift' && driveState !== 'waiting' && driveState !== 'confirmQuit') clutchHeld = true
+    if (covered) return
     // Checked first: the quit question has to be answerable in every state.
     if (e.key === QUIT_KEY) {
       if (!e.repeat) quitKeyPressed = true
@@ -207,10 +221,6 @@ export function createDriveScene(
       isCranking = true
       return
     }
-    // Tracked before the key-repeat guard: holding SHIFT fires repeats, and an
-    // early return there would leave the clutch stuck out while the player is
-    // very much standing on it.
-    if (e.key === 'Shift') clutchHeld = true
     if (e.repeat) return
     if (e.key === 'a' || e.key === 'A') shiftDownQueued = true
     else if (e.key === 'd' || e.key === 'D') shiftUpQueued = true
@@ -243,15 +253,21 @@ export function createDriveScene(
     gripAt: (d) => getGripAt(d),
     curvatureAt: (d) => getCurvatureAt(d),
   }
-  const mission = createMission(gameSeed, road)
+  const meter = createTripMeter()
+  const maneuvers = createManeuvers()
+  const progress = createProgress(gameSeed, road)
+  const { mission, score } = progress
 
   /** What the run was worth so far — the same numbers however it ends. */
-  const summarize = (reason: RunSummary['reason']): RunSummary => ({
+  const snapshot = (): RunStats => ({
     distance: v.distance,
     elapsedMs,
-    canisters: canistersCollected,
+    canisters: progress.canisters,
+    driving: meter.total(),
+    deliveries: mission.deliveryCount,
+    maneuvers: { ...maneuvers.stats },
     score: score.points,
-    reason,
+    stamps: earnedStamps({ deliveries: mission.deliveryCount, ...maneuvers.stats, iceM, fewestCans }),
     seed: gameSeed,
   })
 
@@ -259,16 +275,29 @@ export function createDriveScene(
   const quitRun = (): void => {
     gameOverFired = true
     stopEngine()
-    onRunEnd(summarize('quit'))
+    onRunEnd({ ...snapshot(), reason: 'quit' })
   }
 
-  /** Centre-screen note with its own life, in ms: NEW LOAD, +10s and the like. */
+  /** Short-lived feedback for a pickup or a maneuver. */
   let flashText: string | null = null
   let flashMs = 0
   const flash = (text: string, ms = 2200) => { flashText = text; flashMs = ms }
 
   return {
     name: 'drive',
+    vehicle: v,
+    mission,
+    get stats() { return snapshot() },
+
+    onPause() {
+      covered = true
+      muteEngine()
+    },
+
+    onResume() {
+      covered = false
+      unmuteEngine()
+    },
 
     update(dt) {
       // Blink always ticks (for PRESS ENTER / PAUSED overlay)
@@ -386,22 +415,47 @@ export function createDriveScene(
         else { crankMs = 0; lastCrankBeepMs = 0 }
       }
 
-      // The tractor reacts first and the trailer follows. The quantised pose is
-      // shared by drawing, particles and both collision paths this frame.
-      //
-      // Driven by lateral velocity, not by the arrow key. The key says what was
-      // asked for; `v.vx` says what the truck is doing about it — which is what a
-      // cab angle means. It also comes free of charge with everything the physics
-      // already knows: a gentle correction at speed reads as a small angle, a hard
-      // turn at forty as a full one, and a slide on ice shows on the cab because
-      // the truck really is going sideways.
-      const steeringTarget = v.vx / MAX_LATERAL_V
-      updatePlayerTruckArticulation(truckArticulation, steeringTarget, dt)
+      // The previous contact measurement is the starting position for this tick.
+      let offroadReturnDir = 0
+      if (lastOffroad.severity > 0) {
+        offroadReturnDir = lastOffroad.rightOff > lastOffroad.leftOff ? -1 : 1
+      }
+
+      const input: VehicleInput = {
+        throttle: isHeld('ArrowUp'),
+        brake: isHeld('ArrowDown'),
+        steerLeft: isHeld('ArrowLeft'),
+        steerRight: isHeld('ArrowRight'),
+        shiftUp: shiftUpQueued,
+        shiftDown: shiftDownQueued,
+        restart: restartQueued,
+        clutch: clutchHeld,
+      }
+      shiftUpQueued = false
+      shiftDownQueued = false
+      restartQueued = false
+      // Remembered for the render pass: the tail lamps brighten on the brake, and
+      // input belongs to the update tick rather than being polled again below.
+      braking = input.brake
+      const gearBefore = v.gear
+
+      const fuelBefore = v.fuel
+      const previousM = v.distance
+      const surface: Surface = getSurfaceAt(v.distance)
+      const grip = getGripAt(v.distance)
+      // Engine pull = surface grip × mass: a heavier truck accelerates slower.
+      const accel = accelFor(surface) * massAccelMult(weightT)
+      const curvature = getCurvatureAt(v.distance)
+      tickVehicle(v, input, surface, grip, accel, dt, curvature,
+        lastOffroad.severity, offroadReturnDir, weightT)
+      meter.move(v.speed, fuelBefore, v.fuel)
+      // Resolve this frame's geometry after integration so the truck drawn,
+      // both collision masks, the lights and the wheel spray agree.
+      updatePlayerTruckArticulation(truckArticulation, v, dt)
       const truckCollisionMask = getPlayerTruckCollisionMask(truckArticulation)
       const truckRoadMask = getPlayerTruckRoadMask(truckArticulation)
       const truckWheelPositions = getPlayerTruckWheelPositions(truckArticulation)
 
-      // ── Pixel-perfect off-road detection (before physics tick) ──
       const truckScreenX = GAME_WIDTH / 2 + v.x * 50
       const truckOrigin = playerTruckOrigin(truckScreenX, VIEWPORT_BOTTOM - 2, -v.vx * 1.5)
       const truckDrawX = truckOrigin.x
@@ -445,36 +499,6 @@ export function createDriveScene(
         })
       }
 
-      let offroadReturnDir = 0
-      if (lastOffroad.severity > 0) {
-        offroadReturnDir = lastOffroad.rightOff > lastOffroad.leftOff ? -1 : 1
-      }
-
-      const input: VehicleInput = {
-        throttle: isHeld('ArrowUp'),
-        brake: isHeld('ArrowDown'),
-        steerLeft: isHeld('ArrowLeft'),
-        steerRight: isHeld('ArrowRight'),
-        shiftUp: shiftUpQueued,
-        shiftDown: shiftDownQueued,
-        restart: restartQueued,
-        clutch: clutchHeld,
-      }
-      shiftUpQueued = false
-      shiftDownQueued = false
-      restartQueued = false
-      // Remembered for the render pass: the tail lamps brighten on the brake, and
-      // input belongs to the update tick rather than being polled again below.
-      braking = input.brake
-      const gearBefore = v.gear
-
-      const surface: Surface = getSurfaceAt(v.distance)
-      const grip = getGripAt(v.distance)
-      // Engine pull = surface grip × mass: a heavier truck accelerates slower.
-      const accel = accelFor(surface) * massAccelMult(weightT)
-      const curvature = getCurvatureAt(v.distance)
-      tickVehicle(v, input, surface, grip, accel, dt, curvature,
-        lastOffroad.severity, offroadReturnDir, weightT)
       tickParticles(surfaceParticles, dt, 0.00022)
 
       if (engineStarted) updateEngine(v.speed, v.rpm, surface, input.brake, !v.stalled)
@@ -526,7 +550,6 @@ export function createDriveScene(
       // Traffic — move vehicles, then visual screen-space collision.
       tickTraffic(v.distance, v.x, v.speed, dt, road)
 
-
       // Counted every frame the overlay is on collision: how many vehicles a
       // boxed collision would have called a crash, against how many the real one
       // does. The gap between them is the whole reason the pixel test exists.
@@ -539,6 +562,7 @@ export function createDriveScene(
         // Sweep the gap it just closed instead. Far away, and for anything not
         // approaching, this yields exactly one depth — today's cost.
         const closing = trafficClosingPerFrame(v.speed, tv.speed, tv.dir === 'oncoming', dt)
+        if (rearApproach(tv.dir, tv.distM - v.distance, closing)) continue
         let hit = false
         const sweptDepths = trafficSweepDepths(tv.distM - v.distance, closing)
 
@@ -621,7 +645,7 @@ export function createDriveScene(
         off: lastOffroad.severity.toFixed(2),
         // Pose against yaw, because they are the pair that explains the one
         // complaint a frame-time graph cannot: the yaw moves every frame and the
-        // pose is one of five, so a turn is smooth in the model and stepped on
+        // pose is one of nine, so a turn is smooth in the model and stepped on
         // the glass. Seeing both numbers at once is the whole point.
         cab: `${state(truckArticulation.cabAngle)} ${truckArticulation.cabYaw.toFixed(2)}`,
         trl: `${state(truckArticulation.trailerAngle)} ${truckArticulation.trailerYaw.toFixed(2)}`,
@@ -706,8 +730,8 @@ export function createDriveScene(
       }
       wasOffRoad = isOffRoad
 
-      // Instant crash at high severity
-      if (lastOffroad.severity >= OFFROAD_CRASH_SEVERITY) {
+      // A crash on the depot line must never also grant a new load.
+      if (lastOffroad.severity >= OFFROAD_CRASH_SEVERITY || offroadAccumS > OFFROAD_TIMEOUT_S) {
         startCrash('offroad')
         return
       }
@@ -728,51 +752,33 @@ export function createDriveScene(
         }
       }
 
+      if (surface === 'ice' && !isOffRoad) iceM += v.distance - previousM
+      const nearby = getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M, 100)
+      meter.observe(v, nearby, isOffRoad, dt)
+      const award = trackManeuvers(maneuvers, score, v, nearby, isOffRoad, dt)
+      if (award) {
+        flash(award === 'pass' ? `CLEAN PASS +${PASS_BONUS}` : `STEADY HAND +${FOLLOW_BONUS}`, 1400)
+        if (ctxAudio) beep(660, 75, ctxAudio.currentTime)
+      }
+
       // Canister pickup
       const fuelGained = checkCanisterPickup(v.distance, v.x)
+      const delivered = advanceProgress(progress, v, road, dt, fuelGained)
       if (fuelGained > 0) {
-        canistersCollected++
-        v.fuel = Math.min(1, v.fuel + fuelGained)
-        // Canisters pay in seconds as well as in fuel. The budget already
-        // expects a share of them to be taken (PLAN_EXPECTED_CANISTER_PCT), so
-        // this is not free time — it is time the plan has already spent.
-        addMissionTime(mission, CANISTER_TIME_BONUS_S * 1000)
-        flash(`+${CANISTER_TIME_BONUS_S}s`, 900)
+        flash(`+FUEL  +${CANISTER_TIME_BONUS_S}s`, 900)
         if (ctxAudio) beep(880, 40, ctxAudio.currentTime)
         flashBorder(C.B_YELLOW, 1, 100)
       }
 
-      // The road pays by the block covered, weighted by what it asked of you.
-      accrueScore(score, v.distance, getSurfaceAt)
-
-      // Mission timer
-      tickMission(mission, dt)
-
-      // Delivery — the clock, the next target and the carry-over all live in
-      // game/mission.ts, so the completability bot walks the same rules.
-      if (deliverIfArrived(mission, v.distance, road)) {
-        addScoreBonus(score, DELIVERY_SCORE)
-        v.fuel = Math.min(1, v.fuel + DELIVERY_FUEL_REFILL)
-        // The new leg's budget, shown once. Without this the clock only ever
-        // counts down and a veteran cannot read what the route is going to be —
-        // which is half the reason the budget knows the road at all.
-        const budgetS = Math.round(mission.lastBudgetMs / 1000)
-        const bm = Math.floor(budgetS / 60).toString().padStart(2, '0')
-        const bs = (budgetS % 60).toString().padStart(2, '0')
-        flash(`NEW LOAD  ${bm}:${bs}`)
-        if (ctxAudio) {
-          playPattern([
-            { freq: 523, dur: 80 }, { freq: 0, dur: 20 },
-            { freq: 659, dur: 80 }, { freq: 0, dur: 20 },
-            { freq: 784, dur: 120 },
-          ])
-        }
-        flashBorder(C.B_GREEN, 3, 150)
+      if (delivered) {
+        fewestCans = Math.min(fewestCans, delivered.canisters)
+        const report = meter.finishLeg(delivered, snapshot())
+        onDelivery?.(report)
+        return
       }
 
       // Game over
       if (v.fuel <= 0 && v.speed < 1) triggerGameOver('fuel')
-      else if (offroadAccumS > OFFROAD_TIMEOUT_S) startCrash('offroad')
       else if (isMissionExpired(mission)) triggerGameOver('timeout')
 
       function startCrash(reason: 'offroad' | 'crash') {
@@ -792,7 +798,7 @@ export function createDriveScene(
       function triggerGameOver(reason: 'fuel' | 'offroad' | 'timeout' | 'crash') {
         gameOverFired = true
         stopEngine()
-        onRunEnd(summarize(reason))
+        onRunEnd({ ...snapshot(), reason })
       }
     },
 
@@ -809,7 +815,12 @@ export function createDriveScene(
       const fuelWarn = v.fuel < LOW_FUEL_WARN
       const fuelCrit = v.fuel < LOW_FUEL_CRITICAL
 
+      const visible = getVisibleCanisters(v.distance, PERSPECTIVE_K)
+      const warning = brakeWarning(v.distance, v.speed, weightT, road)
       drawTopBar(ctx, {
+        brakeWarning: warning,
+        followingM: maneuvers.followingM,
+        fuelGuide: visible[0] ? fuelGuide(visible[0], v.distance, v.x) : null,
         distance: v.distance, score: score.points, elapsedMs,
         dangerAhead: isDangerAhead(v.distance),
         curveAhead: sharpCurveAhead(v.distance),
@@ -830,13 +841,14 @@ export function createDriveScene(
       drawRoadsideObjects(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, roadside,
         (d) => getCurvatureAt(d))
 
+      if (warning) drawBrakeSigns(ctx, warning, v.distance, v.x, getCurvatureAt)
+
       clearPendingGlow()
       const glowSpots = pendingGlow()
       const traffic = getVisibleTraffic(v.distance, TRAFFIC_VIEW_DISTANCE_M)
       drawTraffic(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, traffic,
         (d) => getCurvatureAt(d), glowSpots)
 
-      const visible = getVisibleCanisters(v.distance, PERSPECTIVE_K)
       drawCanisters(ctx, VIEWPORT_TOP, VIEWPORT_BOTTOM, v.distance, v.x, visible,
         (d) => getCurvatureAt(d))
       renderParticles(ctx, surfaceParticles)

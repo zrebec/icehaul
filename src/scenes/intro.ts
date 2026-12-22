@@ -1,225 +1,175 @@
 import {
-  C,
-  CELL,
-  blinkVisible,
-  consumeFlag,
-  drawBitmapAttrs,
-  drawMenuOptions,
-  drawText,
-  isHeld,
-  parseSCR,
-  resetInput,
-  tickMovement,
-  type Scene,
+  C, CELL, blinkVisible, drawBitmapAttrs, drawMenuOptions, drawText,
+  parseSCR, type Scene,
 } from 'zx-kit'
-import { ICEHAUL_LOADING_SCR } from '../assets/icehaul-loading.ts'
-import { COLS, GAME_WIDTH } from '../config.ts'
-import { getPrefs, updatePrefs, VOLUME_STEP, type Prefs } from '../game/prefs.ts'
+import { sideA } from '../audio/tape.ts'
+import {
+  CANISTERS_PER_LEG, CANISTER_FUEL, CANISTER_TIME_BONUS_S, COLS, DELIVERY_FUEL_REFILL,
+  FOLLOW_BONUS, FOLLOW_DISTANCE_M, LEG_DISTANCE_M, PASS_BONUS,
+} from '../config.ts'
+import { getPrefs, updatePrefs, VOLUME_STEP } from '../game/prefs.ts'
 import { bestRun, type RunRecord } from '../game/hiscore.ts'
+import { openLogbook } from '../game/logbook.ts'
+import { dailyRoadSeed } from '../game/seed.ts'
+import { createMenuInput } from './menuInput.ts'
+import { createLogbookView } from './logbook.ts'
+import { center, pageHeader, pageFooter } from './menuScreen.ts'
 
-/**
- * The loading screen, decoded once at import.
- *
- * The asset is a native `.scr` compiled into the bundle rather than a PNG fetched
- * at runtime, and both halves of that matter. A `.scr` spends three bits on INK
- * and three on PAPER, so it *cannot* express a colour outside the 16 or a cell
- * with three of them — a PNG can hold anything and `drawImage` paints it. And a
- * module cannot half-arrive: the previous version gated the scene on
- * `image.complete && image.naturalWidth > 0`, which meant a missing file left the
- * player on a black screen that never accepted a keypress.
- */
-const SCREEN = parseSCR(ICEHAUL_LOADING_SCR)
+const SCREEN = parseSCR(sideA.screen)
+const ITEMS = ['START', 'LOGBOOK', 'CONTROLS', 'OPTIONS'] as const
+const OPTIONS = ['GLOW', 'CONTOUR', 'VOLUME', 'BACK'] as const
+type Page = 'TITLE' | 'GUIDE' | Exclude<typeof ITEMS[number], 'START'>
 
-/**
- * Cell rows 0–6 — the night sky.
- *
- * Measured, not guessed: the truck's own colours (yellow marker lamps, red grille)
- * appear only on cell rows 8–18, so the sky above and the ice below are the two
- * places a panel can go. The ice was rejected because rows 20–21 hold the lamp
- * reflections, and those are what make the picture read as *a truck on ice at
- * night* rather than a truck on a grey field. The aurora is atmosphere; the
- * reflections are the subject.
- *
- * Seven rows since the best run got a line of its own (row 5); the hint moved
- * down to row 6, still a row clear of the truck.
- */
-const PANEL_ROWS = 7
+export const INTRO_HINT = 'ARROWS + ENTER'
 
-/** Items start on row 1, leaving row 0 as the panel's top margin. */
-const MENU_TOP = CELL
-const MENU_X = CELL
-
-/** Labels are padded to this width so every value starts in the same column. */
-const LABEL_WIDTH = 10
-
-/** Slow enough to read as a cursor rather than a fault. */
-const CURSOR_BLINK_MS = 400
-
-type ItemId = 'start' | 'glow' | 'contour' | 'volume'
-
-const ITEMS: readonly ItemId[] = ['start', 'glow', 'contour', 'volume']
-
-export const INTRO_HINT = 'CURSOR KEYS - ENTER'
-
-/** The menu row under the four items, where the best run is shown. */
-const BEST_ROW_Y = MENU_TOP + 4 * CELL
-
-/** The panel's bottom row, where the hint sits. */
-const HINT_ROW_Y = MENU_TOP + 5 * CELL
-
-/**
- * `BEST 2350  SEED 20261104`, or `null` before the first stored run.
- *
- * The seed is shown as the number rather than as a date because it is what
- * `?seed=` takes, and a custom route has no date to show.
- */
 export function bestRunLine(best: RunRecord | null): string | null {
   return best ? `BEST ${best.score}  SEED ${best.seed}` : null
 }
 
-/**
- * The ROM font is ASCII 32–127 and nothing else: `getCharRow` returns an empty row
- * for anything outside it, so a diacritic renders as a blank cell rather than as a
- * wrong glyph. Labels stay ASCII, which also keeps them consistent with the rest of
- * the game's screens.
- */
-function labelFor(id: ItemId, prefs: Readonly<Prefs>): string {
-  switch (id) {
-    case 'start':
-      return 'START'
-    case 'glow':
-      return 'GLOW'.padEnd(LABEL_WIDTH) + (prefs.glow ? 'ON' : 'OFF')
-    case 'contour':
-      return 'CONTOUR'.padEnd(LABEL_WIDTH) + (prefs.contour ? 'ON' : 'OFF')
-    case 'volume':
-      return 'VOLUME'.padEnd(LABEL_WIDTH) + String(Math.round(prefs.volume * 10))
-  }
-}
-
-/** `step` is -1 or +1. START has nothing to adjust; the caller activates it instead. */
-function adjust(id: ItemId, step: number): void {
+function optionLabels(): string[] {
   const prefs = getPrefs()
-  switch (id) {
-    case 'glow':
-      updatePrefs({ glow: step > 0 })
-      break
-    case 'contour':
-      updatePrefs({ contour: step > 0 })
-      break
-    case 'volume':
-      updatePrefs({ volume: prefs.volume + step * VOLUME_STEP })
-      break
-    case 'start':
-      break
+  return OPTIONS.map(id => {
+    const label = id.padEnd(12)
+    switch (id) {
+      case 'GLOW': return label + (prefs.glow ? 'ON' : 'OFF')
+      case 'CONTOUR': return label + (prefs.contour ? 'ON' : 'OFF')
+      case 'VOLUME': return label + Math.round(prefs.volume * 10)
+      case 'BACK': return id
+    }
+  })
+}
+
+function adjust(index: number, step: -1 | 0 | 1): void {
+  const prefs = getPrefs()
+  switch (OPTIONS[index]) {
+    case 'GLOW': updatePrefs({ glow: step ? step > 0 : !prefs.glow }); break
+    case 'CONTOUR': updatePrefs({ contour: step ? step > 0 : !prefs.contour }); break
+    case 'VOLUME':
+      updatePrefs({ volume: !step && prefs.volume >= 1 ? 0 : prefs.volume + (step || 1) * VOLUME_STEP })
   }
 }
 
-/**
- * Title screen: the loading picture with a menu panel over the sky.
- *
- * Input goes through zx-kit and nowhere else. The previous version ran its own
- * `window.addEventListener('keydown')` *beside* `isHeld()`, which is why it also
- * needed `resetInput()` three times — two mechanisms disagreeing about what had
- * been pressed. `tickMovement` already owns key repeat for both keyboard and
- * gamepad, so the menu gets held-arrow repeat for free.
- *
- * @param onStart - Called once, when the player picks START.
- */
-export function createIntroScene(onStart: () => void): Scene {
+function controls(ctx: CanvasRenderingContext2D): void {
+  pageHeader(ctx, 'CONTROLS', '1/2')
+  const rows = [
+    ['HOLD ENTER', 'START ENGINE'],
+    ['UP / DOWN', 'GAS / BRAKE'],
+    ['LEFT / RIGHT', 'STEER'],
+    ['HOLD SHIFT', 'CLUTCH'],
+    ['SHIFT + D', 'GEAR UP'],
+    ['SHIFT + A', 'GEAR DOWN'],
+    ['P', 'PAUSE'],
+    ['ESC', 'END RUN'],
+  ]
+  rows.forEach(([key, action], i) => {
+    const y = (4 + 2 * i) * CELL
+    drawText(ctx, key!, 2 * CELL, y, C.B_YELLOW)
+    drawText(ctx, action!, 17 * CELL, y, C.B_WHITE)
+  })
+  center(ctx, 'RELEASE SHIFT TO ENGAGE', 20, C.GREEN)
+  pageFooter(ctx, '<> ROAD GUIDE  ESC BACK')
+}
+
+function guide(ctx: CanvasRenderingContext2D): void {
+  pageHeader(ctx, 'ROAD GUIDE', '2/2')
+  function line(row: number, tag: string, text: string) {
+    drawText(ctx, tag, 2 * CELL, row * CELL, C.B_YELLOW)
+    drawText(ctx, text, 10 * CELL, row * CELL, C.B_WHITE)
+  }
+  line(3, 'DEPOT', `EVERY ${LEG_DISTANCE_M / 1000} KM  +${DELIVERY_FUEL_REFILL * 100}%`)
+  line(4, CANISTERS_PER_LEG + ' CANS', `+${CANISTER_FUEL * 100}% AND +${CANISTER_TIME_BONUS_S}S EACH`)
+  line(6, 'F< F>', 'AIM LEFT OR RIGHT')
+  line(7, 'F=', 'ON TARGET')
+  line(8, 'F!', 'RISKY DETOUR')
+  drawText(ctx, ' ICE 90m > 40 ', 2 * CELL, 10 * CELL, C.BLACK, C.B_YELLOW)
+  drawText(ctx, '40 KM/H IN 90m', 17 * CELL, 10 * CELL, C.B_WHITE)
+  drawText(ctx, '   PREPARE    ', 2 * CELL, 11 * CELL, C.BLACK, C.B_YELLOW)
+  drawText(ctx, '  BRAKE NOW   ', 17 * CELL, 11 * CELL, C.B_WHITE, C.B_RED)
+  line(14, 'FOL', 'MATCH SPEED    +' + FOLLOW_BONUS)
+  center(ctx, `HOLD A 2-4S GAP FOR ${FOLLOW_DISTANCE_M}m`, 15, C.B_CYAN)
+  line(17, 'PASS', 'ON THE LEFT    +' + PASS_BONUS)
+  center(ctx, 'LEAVE 2S. SETTLE ON RIGHT', 18, C.B_CYAN)
+  center(ctx, 'ONE BONUS PER VEHICLE', 20, C.GREEN)
+  pageFooter(ctx, '<> CONTROLS    ESC BACK')
+}
+
+/** Returning from a run creates a fresh menu, never a new tape. */
+export function createIntroScene(
+  onStart: () => void, seed = dailyRoadSeed(), book = openLogbook(),
+): Scene {
   let started = false
   let index = 0
+  let option = 0
+  let page: Page = 'TITLE'
   let elapsedMs = 0
-  // Enter is the game's own action key (drive.ts cranks the engine with it), so the
-  // menu honours it too. Edge-detected against zx-kit's held state rather than a
-  // second listener: holding Enter must select once, not once per frame.
-  let enterWasHeld = false
-  // Read once: storage is parsed on every read, and the table cannot change
-  // while the menu is open. Each return to the menu builds a new scene.
+  const input = createMenuInput()
   const bestLine = bestRunLine(bestRun())
-
-  const activate = (): void => {
-    const id = ITEMS[index]!
-    if (id === 'start') {
-      started = true
-      onStart()
-      return
-    }
-    // A toggle activates by flipping; volume wraps back to silence past the top.
-    const prefs = getPrefs()
-    if (id === 'glow') updatePrefs({ glow: !prefs.glow })
-    else if (id === 'contour') updatePrefs({ contour: !prefs.contour })
-    else if (id === 'volume') updatePrefs({ volume: prefs.volume >= 1 ? 0 : prefs.volume + VOLUME_STEP })
-  }
+  const logbook = createLogbookView(book, seed)
 
   return {
     name: 'intro',
-
-    onEnter(prev) {
-      // Coming back from a run, not from boot. The key that left the results
-      // screen may still be down, and its pending flag is still set: without
-      // this, an Enter or an F would pick START again before the player has
-      // seen the menu. zx-kit ignores auto-repeat, so a key cleared here stays
-      // released until it is pressed again.
-      if (prev) resetInput()
-    },
-
+    onEnter(prev) { input.open(prev !== null) },
     update(dt) {
       if (started) return
       elapsedMs += dt
+      const { dir, confirm, back } = input.read(dt)
+      if (page === 'LOGBOOK') {
+        if (logbook.update(dir, confirm, back)) page = 'TITLE'
+        return
+      }
+      if (back) {
+        page = 'TITLE'
+        return
+      }
 
-      const dir = tickMovement(dt)
-      if (dir === 'up') index = (index + ITEMS.length - 1) % ITEMS.length
-      else if (dir === 'down') index = (index + 1) % ITEMS.length
-      else if (dir === 'left') adjust(ITEMS[index]!, -1)
-      else if (dir === 'right') adjust(ITEMS[index]!, 1)
-
-      const enterHeld = isHeld('Enter')
-      const enterPressed = enterHeld && !enterWasHeld
-      enterWasHeld = enterHeld
-
-      if (consumeFlag() || enterPressed) activate()
+      const step = dir === 'up' ? -1 : dir === 'down' ? 1 : 0
+      if (page === 'TITLE') {
+        index = (index + step + ITEMS.length) % ITEMS.length
+        if (!confirm) return
+        const item = ITEMS[index]!
+        if (item === 'START') {
+          started = true
+          onStart()
+        } else {
+          option = 0
+          page = item
+        }
+      } else if (page === 'OPTIONS') {
+        option = (option + step + OPTIONS.length) % OPTIONS.length
+        if (dir === 'left' || dir === 'right') adjust(option, dir === 'left' ? -1 : 1)
+        if (confirm) {
+          if (OPTIONS[option] === 'BACK') page = 'TITLE'
+          else adjust(option, 0)
+        }
+      } else if (confirm) page = 'TITLE'
+      else if (dir === 'left' || dir === 'right') page = page === 'CONTROLS' ? 'GUIDE' : 'CONTROLS'
     },
-
-    onExit() {
-      // The documented use of resetInput: a phase boundary. Without it the Enter
-      // that picked START is still held when drive.ts reads it as the ignition.
-      resetInput()
-    },
-
+    onExit: input.close,
     render(ctx) {
-      drawBitmapAttrs(ctx, SCREEN.bitmap, SCREEN.attrs, 0, 0)
-
-      // A solid panel, not text floating on the artwork. Filling whole cells is
-      // also what keeps the screen hardware-valid: every cell the menu touches is
-      // replaced outright, so none of them ends up holding a third colour.
-      ctx.fillStyle = C.BLACK
-      ctx.fillRect(0, 0, GAME_WIDTH, PANEL_ROWS * CELL)
-
-      const prefs = getPrefs()
-      drawMenuOptions(
-        ctx,
-        ITEMS.map((id) => labelFor(id, prefs)),
-        index,
-        MENU_X,
-        MENU_TOP,
-        {
-          // The default gap of 2 makes a 10px line height, which would push every
-          // row after the first off the 8px cell grid and break the colour rules.
-          gap: 0,
-          paper: C.BLACK,
-          ink: C.WHITE,
-          selectedInk: C.B_YELLOW,
-          // Padding keeps the columns aligned while the marker blinks away.
-          prefix: blinkVisible(elapsedMs, CURSOR_BLINK_MS) ? '> ' : '  ',
-        },
-      )
-
-      if (bestLine) drawText(ctx, bestLine, MENU_X, BEST_ROW_Y, C.B_YELLOW, C.BLACK)
-
-      // Bottom row of the panel, right-aligned so it reads as a footnote. One
-      // cell of right margin keeps it off the screen edge.
-      const hintX = (COLS - INTRO_HINT.length - 1) * CELL
-      drawText(ctx, INTRO_HINT, hintX, HINT_ROW_Y, C.CYAN, C.BLACK)
+      const cursor = {
+        gap: 0, paper: C.BLACK, ink: C.WHITE, selectedInk: C.B_YELLOW,
+        prefix: blinkVisible(elapsedMs, 400) ? '> ' : '  ',
+      }
+      switch (page) {
+        case 'TITLE':
+          drawBitmapAttrs(ctx, SCREEN.bitmap, SCREEN.attrs, 0, 0)
+          ctx.fillStyle = C.BLACK
+          ctx.fillRect(0, 0, 12 * CELL, 6 * CELL)
+          drawText(ctx, '  ICE HAUL  ', 0, 0, C.BLACK, C.B_CYAN)
+          drawMenuOptions(ctx, [...ITEMS], index, CELL, 2 * CELL, cursor)
+          drawText(ctx, INTRO_HINT, (COLS - INTRO_HINT.length) * CELL, 0, C.B_CYAN, C.BLACK)
+          if (bestLine) center(ctx, bestLine, 23, C.B_YELLOW)
+          break
+        case 'OPTIONS':
+          pageHeader(ctx, 'OPTIONS')
+          drawMenuOptions(ctx, optionLabels(), option, 6 * CELL, 6 * CELL, { ...cursor, gap: 16 })
+          center(ctx, 'LEFT / RIGHT TO CHANGE', 19, C.WHITE)
+          pageFooter(ctx, 'ESC   BACK')
+          break
+        case 'CONTROLS': controls(ctx); break
+        case 'GUIDE': guide(ctx); break
+        case 'LOGBOOK': logbook.render(ctx)
+      }
     },
   }
 }

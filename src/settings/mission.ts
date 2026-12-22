@@ -9,50 +9,9 @@
 
 import type { Surface } from './surfaces.ts'
 
-/**
- * Average spacing between fuel canisters on the road (metres).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Priemerný rozostup kanistrov na ceste.
- *
- * **↓ nižšie:** palivo prestane byť téma úplne — a už dnes ňou nie je.
- * **↑ vyššie:** kanistre sa stanú udalosťou. Pozor: rozpočet času s nimi **počíta**
- * (viď {@link PLAN_EXPECTED_CANISTER_PCT}), takže zriedenie kanistrov sprísni aj
- * hodiny, nielen palivo.
- */
-export const CANISTER_SPACING_M = 700
-
-/**
- * Random variation on canister spacing: actual = spacing × (1 ± this).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Náhodné rozhádzanie rozostupu kanistrov (±podiel).
- */
-export const CANISTER_SPACING_JITTER = 0.4
-
-/**
- * Lateral position range for canisters: 0 = centre, 1.0 = road edge.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Kde naprieč cestou kanistre ležia.
- *
- * **Toto je páka, ktorá z paliva spraví rozhodnutie.** Dnes ležia tak, že sa dajú
- * brať mimochodom. Keby ležali pri krajnici, v zákrute alebo na ľade, zbieranie by
- * niečo stálo — a to je presne to, čo z dane robí voľbu.
- */
-export const CANISTER_X_RANGE = 0.9
-
-/**
- * Fuel added per canister pickup (fraction of full tank). 1 segment = 1/5.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Koľko paliva jeden kanister doplní (podiel nádrže).
- *
- * **↓ nižšie:** treba ich viac, palivo je tesnejšie.
- * **↑ vyššie:** jeden kanister vyrieši etapu. Nad ~0.4 prestane mať zmysel brať
- * druhý.
- */
-export const CANISTER_FUEL = 1 / 5
+/** The four stops can move this far each side of their kilometre mark. */
+export const CANISTER_WINDOW_M = 120
+export const CANISTER_FUEL = 0.30
 
 /**
  * Pickup distance threshold in player.x units (how close you must be).
@@ -60,8 +19,7 @@ export const CANISTER_FUEL = 1 / 5
  * ── SK ────────────────────────────────────────────────────────────────────
  * Ako presne treba na kanister trafiť naprieč cestou.
  *
- * **↓ nižšie:** treba mieriť — spolu s {@link CANISTER_X_RANGE} je to celý
- * mechanizmus toho, či je zbieranie zručnosť alebo formalita.
+ * **↓ nižšie:** treba mieriť presnejšie.
  * **↑ vyššie:** stačí ísť približne tade.
  */
 export const CANISTER_PICKUP_RADIUS = 0.25
@@ -251,14 +209,14 @@ export const PLAN_ACCEL_MS2 = 1.1
 
 /**
  * Distance between plan samples, metres. Fine enough that a 100 m ice segment is
- * ten samples and coarse enough that an 8 km leg is 800 — computed once per leg,
+ * ten samples and coarse enough that a 5 km leg is 500 — computed once per leg,
  * never per frame.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
  * Krok vzorkovania plánu, v metroch.
  *
- * Dosť jemný na to, aby 100 m ľadu bolo desať vzoriek, a dosť hrubý na to, aby 8 km
- * etapa bola 800 — počíta sa raz na etapu, nie každý snímok.
+ * Dosť jemný na to, aby 100 m ľadu bolo desať vzoriek, a dosť hrubý na to, aby 5 km
+ * etapa bola 500 — počíta sa raz na etapu, nie každý snímok.
  */
 export const PLAN_STEP_M = 10
 
@@ -271,9 +229,9 @@ export const PLAN_STEP_M = 10
  * for imperfect shifting, hesitation, a cautious line and reading the road
  * through the windscreen instead of from the seed.
  *
- * Calibrated, not guessed: `completability.test.ts` runs three strategies across
- * the seed catalogue, and the target Fox set is **moderate passes with a small
- * margin, conservative fails on the harder routes**.
+ * This multiplier applies to the ideal driving time only. Waiting for gaps
+ * is budgeted separately by PLAN_TRAFFIC_ALLOWANCE_S_PER_KM and checked on
+ * the six reference routes in liveTraffic.test.ts.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
  * Koľkokrát viac času než ideálna stopa hodiny pridelia (1.6).
@@ -281,18 +239,13 @@ export const PLAN_STEP_M = 10
  * **Toto je hlavná páka rozpočtu.** Ideál je vodič, ktorý pozná každý meter vopred,
  * nezmešká radenie a nikdy nezaváha z pochybností. Nikto taký nie je.
  *
- * Nakalibrované, nie odhadnuté — proti zadaniu *moderate prejde, conservative padne
- * na ťažších trasách*:
+ * Historická kalibrácia pred zvýšením hustoty premávky a pevnými etapami.
+ * Dnešné výsledky s premávkou sú v docs/seeds.md.
  *
  *     1.35 → 43,9 km/h    moderate padá      conservative padá
  *     1.50 → 40,0 km/h    moderate prejde    conservative padá
  *     1.60 → 37,7 km/h    moderate prejde    conservative padá   ← nasadené
  *     1.70 → 35,7 km/h    obaja prejdú
- *
- * **↓ nižšie:** hodiny tlačia. Pod ~1.4 začne byť trasa nedokončiteľná pre kohokoľvek,
- * kto jazdí opatrne.
- * **↑ vyššie:** hodiny prestanú byť prekážkou — čo je stav pred #47 a Fox ho označil
- * za priveľkú benevolenciu.
  */
 export const PLAN_SLACK = 1.6
 
@@ -323,21 +276,16 @@ export const PLAN_START_ALLOWANCE_S = 15
 /**
  * Seconds per kilometre for traffic, which the plan cannot see.
  *
- * Traffic is seeded, but it reacts to the player, so it is not a function of
- * distance the way the road is. A flat allowance is the honest shape. It will
- * need raising when traffic density starts scaling with distance travelled.
+ * The original 6 s/km predated the density ramp. The six live traffic
+ * drives include turns, braking buses and waiting for gaps. The tightest
+ * 15 km needed another 759 s (50.6 s/km) with all three stages counted.
+ * The stage slack continues to shrink, and the bank remains uncapped.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
- * Sekundy na kilometer za dopravu, ktorú plán nevidí.
- *
- * Doprava je zo seedu, ale **reaguje na hráča**, takže nie je funkciou vzdialenosti
- * tak ako cesta. Plochý príspevok je poctivý tvar.
- *
- * **↑ bude ho treba zdvihnúť**, keď hustota začne rásť so vzdialenosťou — a možno
- * už teraz, lebo brzdiaca doprava zdržuje viac než tá, pre ktorú sa toto číslo
- * volilo.
+ * Sekundy na kilometer za premávku vrátane čakania na voľný protismer.
+ * Pri štyroch kanistroch počíta plánovač samostatne s bonusom 24 sekúnd.
  */
-export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 6
+export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 60
 
 /**
  * Seconds added to the clock by one canister, on top of its fuel.
@@ -349,30 +297,7 @@ export const PLAN_TRAFFIC_ALLOWANCE_S_PER_KM = 6
  */
 export const CANISTER_TIME_BONUS_S = 10
 
-/**
- * The share of a leg's canisters the budget assumes will be collected.
- *
- * Not 1.0, and that is the design: some canisters sit at the road edge, in a
- * bend or on ice, and a sensible driver leaves those. Budgeting for all of them
- * would make the clock unaffordable for anyone who drives sanely; budgeting for
- * none of them would hand back **+14.3 s per kilometre** at today's spacing —
- * more than the surplus this whole feature exists to remove.
- *
- * So the clock is priced for a driver who takes the easy ones. Taking a hard one
- * buys time; leaving them all costs it.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Aký podiel kanistrov rozpočet predpokladá, že zoberieš.
- *
- * **Nie 1.0, a to je zámer:** niektoré ležia pri krajnici, v zákrute alebo na ľade
- * a rozumný vodič ich nechá. Počítať so všetkými by spravilo hodiny nedostupné pre
- * každého, kto jazdí príčetne; nepočítať so žiadnymi by vrátilo **+14,3 s na
- * kilometer** — viac, než je celý prebytok, kvôli ktorému táto funkcia vznikla.
- *
- * **↓ nižšie:** štedrejšie hodiny, kanistre sú bonus.
- * **↑ vyššie:** prísnejšie — hodiny predpokladajú, že ich zbieraš, a nezbieranie
- * sa stane trestom.
- */
+/** Four opportunities pay 40 s in total. The planner assumes 24 s of that. */
 export const PLAN_EXPECTED_CANISTER_PCT = 0.6
 
 /**
@@ -402,40 +327,9 @@ export const PLAN_PACE_MIN_KMH = 22
  */
 export const PLAN_PACE_MAX_KMH = 80
 
-/**
- * Distance of the first delivery target from start (metres).
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Vzdialenosť prvého odovzdania od štartu.
- *
- * **↓ nižšie:** rýchlejší prvý úspech, hra sa skôr rozbehne.
- * **↑ vyššie:** dlhší úvod. Päť kilometrov je číslo, na ktorom stojí celý
- * kalibračný katalóg seedov — zmena tu prepíše, čo znamenajú namerané tempá.
- */
-export const FIRST_TARGET_DIST_M = 5000
-
-/**
- * Range for subsequent leg lengths [min, max] metres beyond the delivery point.
- *
- * Was [15000, 25000] against a flat 8-minute budget, which asked for an average
- * of 113 to 188 km/h — `MAX_SPEED` is 120, so nine of those ten kilometres were
- * unreachable at any skill level and the tenth needed the truck flat out from
- * the first frame. Now the budget scales with the leg (`MISSION_PACE_KMH`), so
- * the range only has to be a length worth driving rather than a length that
- * happens to fit a fixed clock.
- *
- * ── SK ────────────────────────────────────────────────────────────────────
- * Rozsah dĺžky ďalších etáp, [min, max] v metroch.
- *
- * Bolo to [15000, 25000] proti plochému osemminútovému rozpočtu, čo žiadalo priemer
- * 113 až 188 km/h — deväť z desiatich takých etáp bolo nedosiahnuteľných pri
- * akejkoľvek zručnosti.
- *
- * **↓ nižšie:** častejšie odovzdania, viac doplnení paliva a bodov.
- * **↑ vyššie:** dlhé etapy. Rozpočet sa škáluje s dĺžkou, takže dnes je to voľba
- * o *rytme*, nie o tom, či sa to dá stihnúť.
- */
-export const NEXT_TARGET_RANGE: readonly [number, number] = [5000, 8000]
+/** All artwork, supplies and finish lines use the same five-kilometre leg. */
+export const LEG_DISTANCE_M = 5000
+export const CANISTERS_PER_LEG = 4
 
 /**
  * Fuel refill fraction awarded on successful delivery (0–1).
@@ -488,28 +382,17 @@ export const MISSION_PACE_KMH = 37.5
  * {@link MISSION_PACE_KMH}.
  */
 export const DELIVERY_TIME_LIMIT_MS =
-  Math.round(FIRST_TARGET_DIST_M / 1000 / MISSION_PACE_KMH * 3_600_000)
+  Math.round(LEG_DISTANCE_M / 1000 / MISSION_PACE_KMH * 3_600_000)
 
 /**
  * How much of a leg's unused time carries into the next one (0–1).
  *
- * 1.0 — drive well and you bank every second of it, which is what the owner
- * chose and what the delivery jingle implies. Watch it across a long run: time
- * saved compounds, so by the fifth delivery the clock may have stopped being a
- * pressure at all. If it does, this is the dial — no code changes with it.
+ * Every unused second carries over. Only the next leg's new budget is
+ * constrained by the planner's speed limits.
  *
  * ── SK ────────────────────────────────────────────────────────────────────
- * Koľko nevyužitého času sa prenáša do ďalšej etapy (1.0).
- *
- * **Foxovo rozhodnutie a nemá sa meniť bez opýtania.** Jazdi dobre a nasporíš každú
- * sekundu — to je zámer a to hovorí aj tá znelka pri odovzdaní.
- *
- * **Čo ale ostáva otvorené, je strop na banku:** nasporený čas sa kumuluje —
- * seed 42 dá víťaznej stratégii 2,7 → 6,9 → 9,0 min do tretieho odovzdania.
- * (Staršie čísla 15,2 → 16,6 → 19,6 boli zle odmerané: zahŕňali aj celý
- * rozpočet nasledujúcej etapy.) Zastropovať banku
- * necháva prenos štedrý a berie mu len to kumulovanie; znížiť tento podiel by trestalo
- * práve dobrého vodiča, čo je iná vec a Fox ju už raz zamietol.
+ * Fox zvolil prenos celého zostatku bez stropu. Sprísňuje sa iba rozpočet
+ * novej etapy, nasporený čas zostáva celý.
  */
 export const DELIVERY_TIME_CARRY_PCT = 1.0
 
@@ -519,14 +402,14 @@ export const DELIVERY_TIME_CARRY_PCT = 1.0
  * How much {@link PLAN_SLACK} shrinks with each delivery.
  *
  * The first leg keeps the full slack; leg 2 is planned with 1.58, leg 3 with
- * 1.56, and so on until {@link LEG_SLACK_MAX_CUT} stops it. One step takes
- * about 1.25 % off a leg's budget — roughly eight seconds on a 6 km leg.
+ * 1.56, and so on until {@link LEG_SLACK_MAX_CUT} stops it. Each step subtracts
+ * 2% of the ideal driving time before the planner applies its pace limits.
  *
  * Fox, 2026-11-04: fuel and time are both plentiful, and later legs should get
  * harder in fine steps. Without this every leg was priced the same, so a run
  * only ever got easier: the clock carries over in full and the bank grows.
  *
- * Measured over seven legs on the multi-leg seeds: 0.025 ended the reference
+ * Original seven-leg calibration before the traffic ramp: 0.025 ended the reference
  * `smart` driver on seed 42 after four deliveries and 0.015 after five, where
  * without a ramp it finishes all seven (already 12 % over its own budget on
  * leg 5). The fast drivers' results did not change at all — the clock is not
@@ -536,8 +419,8 @@ export const DELIVERY_TIME_CARRY_PCT = 1.0
  * O koľko sa {@link PLAN_SLACK} zmenší s každým odovzdaním.
  *
  * Prvá etapa má plnú rezervu, druhá 1,58, tretia 1,56 a tak ďalej, kým to
- * nezastaví {@link LEG_SLACK_MAX_CUT}. Jeden krok zoberie etape asi 1,25 %
- * času — zhruba osem sekúnd na 6 km.
+ * nezastaví {@link LEG_SLACK_MAX_CUT}. Každý krok odoberie 2 % ideálneho
+ * času jazdy pred uplatnením hraníc plánovaného tempa.
  *
  * Rýchlym vodičom to nezmení nič, lebo ich nezastavujú hodiny. Pocíti to
  * opatrný vodič, ktorý si dnes čas len šetrí.

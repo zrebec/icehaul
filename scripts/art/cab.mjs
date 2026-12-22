@@ -1,0 +1,70 @@
+import { K, navy, silver, blue, red, cyan, white, yellow } from './paper.mjs'
+
+// A front elevation, measured up from the centre of the bumper.
+export function cab(s, cx, cy, scale, paint = red, lamps = yellow) {
+  const x = i => Math.round(cx + i * scale)
+  const y = j => Math.round(cy + j * scale)
+  const points = a => a.map((v,i)=>i%2 ? y(v) : x(v))
+  const line = (a,ink=silver,density=1) => s.path(points(a),ink,density)
+  const panel = (a,ink=K) => s.poly(points(a),ink)
+  const shade = (f,ink) => (a,b)=>s.tone(a,b,f,ink)
+  panel([-38,-4,-38,-76,-32,-86,32,-86,38,-76,38,-4])
+  panel([-31,-62,-30,-74,-22,-80,22,-80,30,-74,31,-62],shade(0.55,paint))
+  line([-38,-5,-38,-77,-31,-86,31,-86,38,-77,38,-5],silver,0.82)
+  line([-27,-73,26,-73],silver)
+  line([-12,-76,12,-76],white,0.68)
+  line([-36,-63,36,-63],paint)
+  for (const sign of [-1,1]) {
+    const half = a => a.map((v,i)=>i%2?v:sign*v)
+    const trace = (a,ink,d) => line(half(a),ink,d)
+    const solid = (a,ink) => panel(half(a),ink)
+    // Stacks, air horns, mirrors and illuminated visor.
+    solid([30,-41,30,-94,34,-98,35,-40])
+    trace([30,-42,30,-94,34,-98,35,-41],white)
+    trace([32,-42,32,-93],silver,0.8)
+    trace([12,-74,24,-77,24,-72,12,-73],white)
+    solid([0,-66,26,-66,35,-60,1,-59],paint)
+    trace([2,-61,34,-61],K)
+    for (const i of [3,14,24]) trace([i,-67,i+3,-67],yellow)
+    solid([2,-57,30,-57,33,-38,2,-40],shade(0.27,navy))
+    trace([2,-57,30,-57,33,-38,2,-40,2,-57],cyan)
+    for (const i of [5,13,16,23]) trace([i,-55,i+6,-44],cyan,0.62)
+    trace([4,-42,25,-49],K)
+    trace([5,-42,24,-48],silver)
+    trace([31,-54,46,-52,46,-36,32,-40],white)
+    solid([40,-55,46,-55,46,-41,40,-41])
+    trace([41,-55,46,-55,46,-41],silver)
+    trace([43,-53,43,-43],cyan,0.77)
+    // Mud guards, lamps and visible front tread.
+    solid([19,-35,31,-36,40,-22,40,-5,18,-5],shade(0.72,paint))
+    trace([17,-35,31,-36,40,-22,40,-4],paint)
+    trace([23,-34,29,-34,37,-23,22,-23],K)
+    trace([22,-30,29,-30],white,0.65)
+    solid([20,-18,42,-18,42,-5,20,-5])
+    solid([23,-16,38,-16,38,-10,23,-10],lamps)
+    trace([31,-16,31,-10],K)
+    trace([22,-8,39,-8],silver)
+    solid([21,-1,36,-1,36,9,21,9])
+    for (let i=22;i<36;i+=3) trace([i,0,i,7],silver,0.43)
+    trace([19,0,20,9,36,9,36,0],silver,0.59)
+    if (lamps) {
+      s.glint(x(sign*27), y(-13), lamps, Math.max(1,Math.round(6*scale)))
+      s.pin(x(sign*27),y(-13),lamps)
+    }
+  }
+  panel([-20,-6,-20,-35,20,-35,20,-6])
+  line([-20,-5,-20,-35,20,-35,20,-5,-20,-5],white)
+  for (let i=-18;i<=18;i+=3) line([i,-33,i,-7],silver)
+  for (const j of [-30,-24,-17,-10]) line([-18,j,18,j],K)
+  line([-14,-37,14,-37],white)
+  panel([-5,-27,5,-27,5,-20,-5,-20],K)
+  line([-4,-26,4,-26,0,-21,-4,-26],white)
+  panel([-42,-6,42,-6,42,0,-42,0])
+  line([-42,0,-42,-6,42,-6,42,0,-42,0],silver)
+  line([-37,-3,37,-3],white,0.57)
+  line([-7,-2,7,-2],yellow)
+  if (scale>0.6) {
+    for (let i=-21;i<=21;i+=7) s.pin(x(i),y(-64),yellow)
+    s.pin(x(0),y(-49),blue)
+  }
+}

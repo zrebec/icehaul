@@ -322,3 +322,9 @@ describe('the plan, on real roads', () => {
     expect(rows.length).toBe(SEEDS.length)
   })
 })
+
+it('prices four on-road bonuses into a normal 5 km leg', () => {
+  // 150s ideal asphalt time × 1.6, +15s start, +300s traffic, -60% of four 10s bonuses.
+  const leg = planLeg(5000, 10_000, flatRoad('asphalt'))
+  expect(leg.budgetS).toBeCloseTo(531, 5)
+})

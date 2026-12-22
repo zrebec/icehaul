@@ -1,387 +1,267 @@
 # Ice Haul — Driver's Manual
 
-Everything the road can do to you, and what the numbers behind it are. The
-[README](../README.md) is enough to start driving; this is what to read once the
-first run has gone wrong and you want to know why.
-
----
-
-# Survival Guide
-
-Every game is **randomly generated** — different surfaces, curves, traffic, and canister placement each run.
-
-## Golden rules
-
-1. **50-65 km/h is your cruising speed.** You have 8 minutes for 5 km (average ~38 km/h is enough). Don't push to max.
-2. **Brake 200m BEFORE the warning.** "SNOW AHEAD" appears 120m out. At 60 km/h you need ~70m to stop. Start early.
-3. **On ice: 20-30 km/h MAX.** Anything higher = skid in the first curve. No exceptions.
-4. **Tap, never hold** — both steering and brakes on ice. Each tap = controlled impulse. Holding = locked wheels or oversteer.
-5. **Shift to stay in the band.** Braking toward ice or traffic? Drop a gear (**A**) before the revs die. Pinned on the redline? Shift up (**D**) before it burns out. Either stall costs you an Enter restart and all your momentum.
-6. **Collect every canister on asphalt.** They're free. On other surfaces, only grab centre-road ones.
-7. **Recovery asphalt comes after 85% of danger zones.** Use it to stabilise speed and breathe.
-
-## Target speeds per surface
-
-| Surface | Safe speed | Why |
-|---------|-----------|-----|
-| Asphalt | 50–65 km/h | Comfortable, save fuel for hard sections |
-| Snow | 30–40 km/h | Wheels slip, steering sluggish |
-| Ice | **20–30 km/h** | Grip peak at vx=0.20 — one heavy steer and you're gone |
-| Sand | Let it coast (~25) | You can barely accelerate anyway (0.2× accel) |
-| Mud | 25–35 km/h | Manageable but heavy steering |
-
-## Braking distances (approximate)
-
-| From speed | Asphalt | Snow | Ice | Sand |
-|-----------|---------|------|-----|------|
-| 60 km/h | ~4s | ~6s | ~12s | ~7s |
-| 90 km/h | ~7s | ~10s | ~20s | ~12s |
-| 120 km/h | ~10s | ~14s | ~25s+ | ~16s |
-
-On ice above 30 km/h: wheels lock → you also lose lateral control. Pump the brakes.
-
-## Fuel management
-
-- At 50 km/h on asphalt you burn about **17% of the tank per kilometre** — a full tank is roughly
-  6 km at that speed, and 10 km if you crawl at 30.
-- Canisters (+20% each) appear every ~700 m, so the road *pays* about **29% per km** if you take
-  them all. Below ~87 km/h that is more than you burn, which is why a careful run never runs dry.
-- Going slower saves fuel, and it saves it faster than you might think: cost per kilometre is
-  **linear in speed** (the burn is quadratic, but you spend proportionally less time in the km).
-- Delivery completion refills 50%.
-
-## Traffic
-
-- Same-direction vehicles are slower than you — overtake by shifting left or right. **They brake for
-  what is ahead of them**: a sharp bend, a patch of ice or snow, and whatever is in front of them.
-  Their tail lamps are dark red, and go **bright red when they brake**.
-- **Brake lights are information, not decoration.** A car slowing 40 m before a hazard is telling you
-  the hazard is there, often before the warning strip does.
-- Oncoming vehicles travel fast on the left side, with **yellow headlights** — stay right. Red means
-  going away from you, yellow means coming at you, at every distance and in every size. The
-  same-direction bus is yellow-bodied and the oncoming one red, but neither body colour is what
-  carries direction: the lamps and their halo do.
-- Both sets of lamps **bloom** (`?glow=0` turns that off, and the colours still tell you which is
-  which — the brightness change is in the pixels, not only in the glow). A braking vehicle's halo is
-  wider and denser, never a different colour, so it can never read as oncoming.
-- **Collision = instant game over.** Plan overtakes well ahead — acceleration takes 15+ seconds.
-
----
-
-# Driver's Manual
-
-## Road surfaces
-
-The road alternates between five surface types. Each behaves differently — the same truck, the same speed, five completely different driving experiences.
-
-### Surface overview
-
-| Surface | Colour | Acceleration | Grip | Speed drag | Brakes | Fuel burn | Skid? |
-|---------|--------|-------------|------|-----------|--------|-----------|-------|
-| **Asphalt** | Dark blue | 100% | 1.00 | None | 18 km/h/s | 1.0× | No |
-| **Snow** | White | 55% | 0.45 | 4 | 12 km/h/s | 1.2× | Yes |
-| **Ice** | Cyan stripes | **180%** | **0.25** | None | **8 km/h/s** | 0.9× | **Yes** |
-| **Sand** | Yellow | **35%** | 0.35 | 3 | 10 km/h/s | 1.2× | No |
-| **Mud** | Red+yellow dither | 35% | 0.45 | 4 | 11 km/h/s | 1.3× | Yes |
-
-> These are `SURFACE_*` in `src/config.ts`, which is the source of truth — the table above is a
-> convenience copy and has drifted before. Snow's grip dropped from 0.55 to 0.45 in 0.11.1, which
-> makes it *harder to hold than mud* at the sharpest curve (55 km/h against 60): at equal grip the
-> steering damping and curve drift multipliers decide, and both favour mud. `AGENTS.md` has the
-> measured envelope for every surface at every curvature.
-
-### Surface details
-
-**Asphalt** — your safe zone. Full acceleration, full grip, full brakes, no drag. Speed costs fuel, but the road is yours. Recovery asphalt segments appear after 85% of dangerous surfaces — use them to stabilise.
-
-**Snow** — the truck slows down, wheels slip on acceleration. Steering works but with reduced grip (55%). Mild passive drag pulls speed down at 4 km/h/s. The skid mechanic is active — holding the steering key too long causes drift. Drive at moderate speed, tap the steering. Engine sounds muffled (LFSR noise, period 24).
-
-**Ice** — the most dangerous surface. Paradoxically, the truck accelerates FASTER than on asphalt (180%) because wheels spin freely on the slick surface. But grip is only 25% — you can barely steer. Brakes are 50% effective. **On ice, the skid mechanic is brutal**: lateral velocity above 0.4 units self-amplifies at rate 3.0 × (1 − grip) = 2.25 per second. You MUST tap the steering in short bursts, never hold. The AY chip produces a sharp high-pitched whine. Curves on ice at speed are unrecoverable — **brake before the ice**.
-
-**Sand** — the opposite of ice. The truck barely moves (20% acceleration). Wheels dig into the surface — passive drag is 12 km/h/s but it's proportional to speed, so you can always start from standstill. No skid (the problem is resistance, not slipperiness). Steering feels heavy (damping ×2.5 normal). The engine sounds deep and strained. Sand burns 1.5× fuel — going slow is cheaper per kilometre (see Fuel section). Maximum practical speed on sand is about 50 km/h.
-
-**Mud** — between snow and sand. Moderate drag (8 km/h/s), moderate grip (0.45), moderate acceleration (35%). Steering is slightly heavy (damping ×1.5). Skid mechanic is active but more forgiving than ice. Visual: ZX colour-clash "brown" from alternating red+yellow scanlines.
-
-### How surfaces are generated
-
-- The game starts with **1 km of asphalt** (safe driving practice)
-- After that, surfaces are randomly picked with these probabilities:
-  - Asphalt 30%, Snow 22%, Ice 22%, Sand 10%, Mud 16%
-- Each surface segment has a random length:
-  - Asphalt: 200–800 m
-  - Snow: 100–800 m
-  - Ice: **100–300 m** (short — intense but brief)
-  - Sand: 100–800 m
-  - Mud: 100–800 m
-- After every non-asphalt surface, there's an **85% chance** of a recovery asphalt segment (150–400 m). The remaining 15% is a dangerous combo (e.g. snow→ice back-to-back).
-
----
-
-## Fuel system
-
-### Consumption formula
-
-Fuel consumption is **quadratic** — the faster you go, the more fuel you burn per kilometre:
-
-```
-fuel_per_second = speed × (speed / MAX_SPEED) × BURN_RATE × SURFACE_FUEL_MULT
-```
-
-Where `BURN_RATE = 0.000110`, `MAX_SPEED = 120 km/h`, fractions of a full tank.
-
-Per **kilometre** it collapses to something much simpler, because the faster you go the less time
-you spend in that kilometre:
-
-```
-fuel_per_km = speed × 0.0033 × SURFACE_FUEL_MULT
-```
-
-So cost per kilometre is **linear in speed**: 30 km/h costs 9.9% of the tank, 60 km/h costs 19.8%,
-120 km/h costs 39.6%. Going slower saves fuel, especially on expensive surfaces.
-
-### Fuel cost per 1 km at different speeds
-
-| Speed | Asphalt (×1.0) | Snow (×1.2) | Sand (×1.2) | Ice (×0.9) | Mud (×1.3) |
-|-------|---------------|-------------|-------------|------------|------------|
-| 30 km/h | 9.9% tank | 11.9% | 11.9% | 8.9% | 12.9% |
-| 60 km/h | 19.8% | 23.8% | 23.8% | 17.8% | 25.7% |
-| 80 km/h | 26.4% | 31.7% | 31.7% | 23.8% | 34.3% |
-| 100 km/h | 33.0% | 39.6% | 39.6% | 29.7% | 42.9% |
-| 120 km/h | 39.6% | 47.5% | 47.5% | 35.6% | 51.5% |
-
-**Key insight:** the road hands out **28.6% of a tank per kilometre** in canisters (one every 700 m,
-20% each). Set that equal to the burn and you get the speed at which fuel starts to be a real
-constraint:
-
-| Surface | Break-even speed |
-|---------|------------------|
-| Ice (×0.9) | 96 km/h |
-| Asphalt (×1.0) | **87 km/h** |
-| Snow / sand (×1.2) | 72 km/h |
-| Mud (×1.3) | 67 km/h |
-
-Below those speeds the road pays for itself, if you collect what it puts in front of you. Above
-them the tank is a clock. On most routes the controllability envelope forbids those speeds anyway,
-which is why fuel rarely decides a careful run — see `AGENTS.md`, "Playtest findings, 0.11.1".
-
-### Running on empty
-
-When fuel reaches zero:
-- The engine dies (no acceleration possible)
-- The truck decelerates at 8 km/h/s until it stops
-- Once speed drops below 1 km/h → **GAME OVER: OUT OF FUEL**
-
-### Fuel warnings
-
-- Below 20%: **LOW FUEL** blinks in the top status bar + warning beep every 0.8s
-- Below 10%: faster blink + urgent double-beep every 0.4s
-
-### Fuel canisters
-
-Red+yellow canisters appear on the road every ~700 m (±40% random jitter):
-- Pickup: drive directly over the canister (truck must reach or pass it)
-- Each canister refills **20% of the tank** (1/5)
-- Some canisters are in the centre (easy), some near the edge (risky)
-- Lateral pickup radius: 0.25 normalised units
-
-On a typical 5 km delivery run, ~7 canisters appear. Collecting them all = +140% fuel. But some are placed at the road edge or on dangerous surfaces — reaching them is a risk/reward decision.
-
-### Delivery targets
-
-The first delivery target is at **5 km**. Reaching it awards:
-- **500 score points**
-- **50% fuel refill** (half tank!)
-- Celebration jingle (C-E-G chord) + green border flash
-
-The next target is **5–8 km** further, drawn from the route seed. Every leg gets the same *average
-speed* to beat rather than the same number of minutes — the budget is `length / 37.5 km/h`, so the
-first leg is still exactly 8 minutes for 5 km — and **unused time carries over in full**. A leg used
-to reset the clock to a flat 8 minutes regardless of length, which made anything past the first
-delivery arithmetically impossible; that was fixed in 0.9.0.
-
-Both halves of that are being re-examined: a competent run holds 42–46 km/h against a 37.5 km/h
-pace, so the surplus compounds and the clock stops biting after the first delivery. Numbers in
-`AGENTS.md`.
-
----
-
-## Steering and skid physics
-
-### Basic steering
-
-Steering acceleration = `STEER_ACCEL × grip` = 3.2 × surface grip.
-
-| Surface | Effective steering | Feel |
-|---------|-------------------|------|
-| Asphalt | 3.20 /s² | Full, responsive |
-| Snow | 1.76 /s² | Sluggish |
-| Ice | **0.80 /s²** | Barely responds |
-| Sand | 1.12 /s² | Works but heavy |
-| Mud | 1.44 /s² | Moderate |
-
-When you release the steering key, lateral velocity decays at rate `STEER_DAMP × grip × SURFACE_STEER_DAMP_MULT`:
-
-| Surface | Damping rate | Effect |
-|---------|-------------|--------|
-| Asphalt | 5.0 /s | Snaps back to centre instantly |
-| Snow | 2.75 /s | Slow return, mild drift |
-| Ice | **1.25 /s** | Drift persists for seconds |
-| Sand | **4.38 /s** | Heavy, resists movement (2.5× multiplier) |
-| Mud | **3.38 /s** | Somewhat heavy (1.5× multiplier) |
-
-### The skid mechanic (ice, snow, mud)
-
-On surfaces where `SURFACE_SKID_ENABLED = true` (ice, snow, mud), a positive-feedback skid mechanic activates when lateral velocity exceeds a threshold:
-
-```
-if |lateral_velocity| > SKID_THRESHOLD (0.4):
-    amplification = (|vx| - 0.4) × SKID_AMPLIFY (3.0) × (1 - grip)
-    lateral_velocity += sign(vx) × amplification × dt
-```
-
-**What this means in practice:**
-- **Tapping** the steering key gives small impulses. Lateral velocity stays below 0.4 → controlled, safe corrections
-- **Holding** the key builds velocity past 0.4 → the drift starts accelerating itself → unrecoverable skid → off-road
-
-The amplification strength depends on grip:
-
-| Surface | (1 - grip) | Skid amplification | Danger |
-|---------|-----------|-------------------|--------|
-| Asphalt | 0 | None (disabled) | Safe to hold |
-| Snow | 0.45 | Moderate (1.35/s) | Possible to recover |
-| Mud | 0.55 | Medium (1.65/s) | Difficult to recover |
-| Ice | **0.75** | **Severe (2.25/s)** | Nearly impossible to recover |
-
-On ice: once past threshold, vx grows by 2.25 units per second per unit of excess. At 0.6 vx (just 0.2 above threshold): amplification = 0.2 × 2.25 = 0.45/s. Counter-steer gives only 0.80/s. You CAN fight it at low excess, but it gets worse every frame.
-
-### Sand: resistance, not skid
-
-Sand has skid **disabled**. Instead, the problem is **steering damping**: at 2.5× normal, the steering wheel fights you. You can turn, but the truck resists and immediately straightens. This simulates wheels digging into soft ground — the opposite of the ice problem.
-
----
-
-## Curves and centrifugal force
-
-### How curves work
-
-The road follows a pattern: **straight → ramp → turn → ramp → straight**.
-
-| Section | Length | Curvature |
-|---------|--------|-----------|
-| Straight | 200–600 m | 0 (flat) |
-| Ramp in | 80 m | Smoothstep 0 → full |
-| Full turn | 100–400 m | Constant (intensity 0.4–2.0) |
-| Ramp out | 80 m | Smoothstep full → 0 |
-
-Direction (left/right) and intensity are random per turn.
-
-### Centrifugal drift
-
-In curves, a lateral force pushes the truck toward the outside:
-
-```
-centrifugal_force = curvature × speed × CURVE_DRIFT × (1 - grip × 0.7)
-```
-
-Where `CURVE_DRIFT = 0.035`. The `(1 - grip × 0.7)` factor means low-grip surfaces amplify the drift:
-
-| Surface | Grip factor (1 - grip×0.7) | Centrifugal at 80 km/h, curvature 1.0 |
-|---------|---------------------------|---------------------------------------|
-| Asphalt | 0.30 | 0.84 /s² |
-| Snow | 0.615 | 1.72 /s² |
-| Ice | **0.825** | **2.31 /s²** |
-| Sand | 0.755 | 2.11 /s² |
-
-On **asphalt at 80 km/h** with curvature 1.0: centrifugal = 0.84, counter-steer = 3.20 → ratio 0.26:1 → **comfortable**, hold the steering key.
-
-On **ice at 80 km/h** with curvature 1.5: centrifugal = 3.47, counter-steer = 0.80 → ratio 4.3:1 → **impossible**. You must brake to ~35 km/h before the curve.
-
----
-
-## Off-road penalties
-
-The road edge is at ±1.1 normalised units from centre. Beyond that:
-
-| Condition | Threshold | Effect |
-|-----------|-----------|--------|
-| Edge warning | \|x\| > 0.9 | Quiet tick beep every 0.5s |
-| Off-road | \|x\| > 1.1 | Speed drag 55 km/h/s per unit, rumble beep, red border flash |
-| Prolonged off-road | > 3 seconds | **GAME OVER: LOST CONTROL** |
-
-Off-road also applies a lateral push-back (1.8 /s² per unit overshoot) to nudge the truck back toward the road.
-
----
-
-## Sound
-
-Engine sound uses the AY-3-8912 chip (3 channels), the same chip as in ZX Spectrum 128K:
-
-| Channel | Role |
-|---------|------|
-| A | Main engine tone (pitch = speed) |
-| B | Detuned harmonic (+4–10 Hz for chorus thickness) |
-| C | Surface texture (changes per surface) |
-
-Surface sound signatures:
-
-| Surface | Channel C | Character |
-|---------|----------|-----------|
-| Asphalt | Silent | Clean engine only |
-| Snow | LFSR noise, period 24 | Muffled crunch |
-| Ice | Tone at 2.5× base freq | Sharp high-pitched whine |
-| Sand | LFSR noise, period 12 | Gritty, strained |
-| Mud | LFSR noise, period 18 | Dark, bubbling |
-
-Additional sound effects (beeper):
-- Tire screech: brief random-pitch beep when steering on ice/snow at speed
-- Off-road rumble: low-frequency beep when outside road edge
-- Canister pickup: high-pitched blip (880 Hz)
-- Delivery complete: C-E-G jingle
-- Low fuel: descending warning beep (double-beep when critical)
-
----
-
-## Scoring
+The road runs north for as long as you can keep driving. A depot waits every
+5 km. The route follows the local calendar day. Start again on the same day and
+you'll meet the same bends, surfaces and supplies. The vehicles start from the
+same stream, then react to the queue and to where you actually drive. To return
+another day, use the number recorded in LOGBOOK with `?seed=`.
+
+## From the cassette to first gear
+
+1. At `LOAD ""` press any key. The cassette takes about 53 seconds. A second key
+   finishes loading and leaves you in the menu. Returning here after a run skips
+   the cassette.
+2. Select START with Enter. Release it and **hold Enter for 1.8 seconds** to
+   crank the engine. Letting go early starts the crank over. The delivery clock
+   starts when the engine catches.
+3. Hold Up and move into the right lane. The first kilometre is asphalt. The
+   first few seconds feel slow because the engine makes little torque at low revs.
+4. Around 25 km/h, hold Shift, tap D and ease off Up. Watch the two needles
+   converge, release Shift and go back on the throttle.
+5. Look for an `F` between the score and distance. Your first can is near 1 km.
+   In the menu, CONTROLS has a second page with the road signals.
+
+| Key | In the cab |
+|---|---|
+| Up / Down | Throttle / brake |
+| Left / Right | Steer |
+| Shift | Hold the clutch down, release it to engage |
+| D / A | With the clutch down, shift up / down |
+| Enter | Hold to start or restart a stalled engine |
+| P | Pause or resume |
+| Escape | While driving or paused, press twice to finish. Any other key dismisses the question |
+
+Before ignition, Escape goes straight back to the menu. Ending a run keeps the
+score and completed deliveries. Press O to cycle performance and collision
+overlays. W is a test control for 10, 20 and 30 tonnes. The normal load is 20 t.
+
+## Read the cab
+
+The **top strip** shows score, distance and total driving time. Fuel guidance
+temporarily takes the space used for following distance. The second row gives
+priority to brake warnings, including an urgent fuel message if necessary.
+
+| Signal | What to do |
+|---|---|
+| `F<90m` or `F>90m` | Move left or right towards a can 90 m ahead |
+| `F=40m` | Your current line will reach the can. Hold it |
+| `F!` | A detour. Check the bend, shoulder and oncoming lane |
+| `FOL120m` | You've held a steady gap for 120 m. Another 80 m earns the bonus |
+| Yellow `ICE 90m > 40` | Prepare to reach 40 km/h at the ice 90 m ahead |
+| Red brake sign | Start braking now. The game leaves the pedals to you |
+
+At the bottom left are the fuel bar and percentage, RPM, gear and grip. In the
+centre the large needle shows the engine. While the clutch is down, a second
+needle shows what the wheels will demand when you release it. At bottom right
+are the distance to the depot, time left and gross weight. The top clock counts
+up across deliveries. The depot clock counts down.
+
+## Shifting and stopping
+
+| Gear | Top of the gear | Maximum speed for a downshift into it |
+|---|---:|---:|
+| 1 | 28 km/h | 35 km/h |
+| 2 | 52 km/h | 60 km/h |
+| 3 | 76 km/h | 85 km/h |
+| 4 | 100 km/h | No separate limit |
+| 5 | 130 km/h | The truck is limited to 120 km/h |
+
+Going down a gear raises the target revs. Give the throttle a short blip with
+the clutch down. A bad match jolts the truck and can stall it. A grind and a
+red gear indicator mean the shift was refused. Check the clutch and speed.
+
+At the normal weight, running below a quarter of the rev range for 3.5 seconds
+in second or higher can stall the engine. First gear will idle. Staying at the
+redline under power for six seconds in gears one through four also kills the
+engine. Use the warning to change gear. If the engine dies, hold Enter to
+restart. The truck can still roll and the clock keeps running.
+
+Roadside signs use your speed, weight, brake fade, the surfaces between you
+and the bend and the safe entry speed. The yellow sign gives roughly three
+seconds to prepare. The sign turns red at the braking point. A braking bus
+may force you to slow sooner.
+
+**Distance to reduce speed from 90 to 40 km/h** on one continuous surface,
+with the in-game brakes held down.
+
+| Weight | Asphalt | Ice |
+|---|---:|---:|
+| 10 t | 32 m | 81 m |
+| 20 t | 64 m | 158 m |
+| 30 t | 95 m | 232 m |
+
+### Listen for the shift
+
+On the AY chip, channels A and B follow the revs and run 4–10 Hz apart. The note
+drops on an upshift. With the clutch in, listen for it to change before biting.
+Channel C adds a high whine on ice, noise on snow, sand and mud, and braking
+sounds on hard surfaces. If you stall, you can still hear the tyres. At a depot
+the whole engine falls silent and the beeper plays C–E–G–C.
+
+## Bends and the trailer
+
+Turn gradually. If you snap back to the right after a pass, the trailer can
+still be moving left. Its angle and rate of swing feed a sideways force back
+into the cab. The effect grows with speed and load. Lifting the throttle helps
+it settle. The changing angle is continuous, with nine drawn positions for
+the cab and nine for the trailer.
+
+A steady line can hold the sharpest ice bend at 40 km/h. Enter it straight
+and leave room to correct. Above 30 km/h on ice, hard braking takes away
+more steering authority as speed rises. Get most of the slowing done before
+you turn. Reversing the steering repeatedly can keep the trailer swinging.
+
+### Road surfaces
+
+| Surface | Colour | Engine pull | Grip | Base braking (km/h per s) | Fuel speed factor |
+|---|---|---:|---:|---:|---:|
+| Asphalt | Dark blue | 100% | 1.00 | 18 | 1.0 |
+| Snow | White | 55% | 0.45 | 12 | 1.2 |
+| Ice | Cyan stripes | 180% | 0.25 | 8 | 0.9 |
+| Sand | Yellow | 35% | 0.35 | 10 | 1.2 |
+| Mud | Red and yellow dither | 35% | 0.45 | 11 | 1.3 |
+
+These are game settings at 20 t. Brakes lose effectiveness with speed.
+Grip changes across 20 m at a surface boundary. On snow, sand and mud,
+resistance can limit the truck to the forties even on a straight.
+On ice, engine pull is strong enough to build up speed very quickly.
+Short corrections help because large sideways movement reduces the grip
+available to damp the slide.
+
+After the first kilometre, the route chooses asphalt, snow, ice, sand and mud
+with weights 30, 22, 22, 10 and 16. Ice stretches are 100–300 m, asphalt
+200–800 m and the others 100–800 m. After a difficult surface there's an
+85% chance of 150–400 m of recovery asphalt. A bend can cross any boundary.
+
+### Off-road penalties
+
+Watch the wheels. The game counts tyre pixels outside the kerbs. Within
+eight pixels of the edge you'll get a warning. Running off slows you down
+and pushes you towards the road. Losing at least 40% of the contact mask
+at once, or spending more than three uninterrupted seconds off the road,
+ends the run.
+
+## Fuel and time
+
+Every leg has **exactly four cans**, within 120 m of its 1, 2, 3 and 4 km
+marks. Three are reachable in the right lane. The fourth can sit towards the
+edge or across the centre line. You can pass it up. A pickup registers as
+you cross the can or within the next 15 m, provided you're lined up. It adds
+up to **30% of a tank** and **10 seconds**, even when some fuel won't fit.
+
+The truck spends 22% of a tank per kilometre plus 0.08 percentage points per
+km/h, multiplied on the speed term by the surface factor above. For example,
+at 50 km/h on asphalt the cost is 22 + 4 = 26% per kilometre.
+
+| Constant asphalt speed | Fuel per 5 km | Driving time |
+|---|---:|---:|
+| 30 km/h | 122% | 10 min |
+| 40 km/h | 126% | 7 min 30 s |
+| 60 km/h | 134% | 5 min |
+| 90 km/h | 146% | 3 min 20 s |
+| 120 km/h | 158% | 2 min 30 s |
+
+The distance charge applies with the clutch down or the engine stalled.
+Below 20% the truck warns you. Below 10% it beeps twice as often. An empty
+tank adds 8 km/h of deceleration per second. You can still roll onto a can.
+Below 1 km/h with no fuel the run ends. Starting full and missing every can
+will always leave you short of the first depot.
+
+Time depends on the route. The planner samples every 10 m, accounts for
+turns, surfaces, acceleration and braking, and reserves 60 seconds per
+kilometre for traffic. It already expects 24 seconds from the four cans.
+The first leg has an extra 45 seconds. The margin on ideal driving time
+drops from 1.60 by 0.02 per delivery to a floor of 1.45 on leg nine.
+
+## Traffic and scoring
+
+Red tail lights mean a vehicle is moving your way. Watch for bright red
+brake lights when a queue slows. Yellow headlights mean oncoming traffic on
+the left. Traffic gets denser over the first 5 km. The nominal spacing falls
+from 220 m to 75 m. Queues and speed differences change the actual gaps.
 
 | Event | Points |
-|-------|--------|
-| Every 100 m of road covered | +10, multiplied by the surface |
-| Delivery completed | +500 |
+|---|---:|
+| Each 100 m, using the surface halfway through the block | Asphalt 10, mud 11, snow 12, sand 13, ice 14 |
+| Steady following | 20 |
+| Clean overtake | 25 |
+| Delivery | 500 |
 
-Surface multipliers: asphalt ×1.0, mud ×1.1, snow ×1.2, sand ×1.3, **ice ×1.4**. The road pays for
-itself now rather than only paying on arrival — 5 km of ice, every bend held, used to be worth the
-same nothing as 5 km of asphalt. Points land in whole 100 m blocks, never in `dt`-scaled fractions,
-so a slow machine and a fast one finish the same route with the same score.
+**Follow** the nearest vehicle for 200 continuous metres in the right lane
+with the trailer settled. Stay within 5 km/h of its speed and keep a two to
+four second gap. At 36 km/h that's 20–40 m. Falling outside the band resets
+the counter.
 
-### Results screen
+**Pass** from the right, moving into the left lane with at least 10 m still
+ahead of you. Leave at least two seconds and at least 10 m of space both ways
+when you merge. Keep the rig steady for half a second on the right. Cutting
+someone off, a close call with oncoming traffic or using the shoulder costs
+the bonus. A second pass or following the same vehicle cannot pay again.
 
-A run ends on a summary rather than a headline: distance, total driving time (across every
-delivery, never reset), **average speed**, **canisters collected** and score. Average speed is the
-one number that turns a run into feedback — 5 km in 8 minutes is 38 km/h, and a run that reads 24
-lost the delivery to the ice long before the clock said so.
+## Delivery, results and logbook
 
----
+Every 5 km the road, clock and engine sound pause. After a short look at the
+full illustration, the screen shows the leg you just drove. **Left** compares
+it with RUN TOTAL, **Right** brings back the full picture. Take as long as
+you want. Only a fresh **Enter** starts the three-second countdown. Prepare
+your steering and throttle while it counts down. The road, speed, gear and
+trailer movement carry over.
 
-## HUD layout
+A crash, loss of control, empty tank or missed deadline ends the run. The
+first page shows your entire drive, including completed loads, your best
+move, route record, stamp count and the distance you still needed. Use the
+arrows for the full illustration, stamps and route details. **Enter** returns
+to the menu. A key held from the road cannot dismiss a result.
 
-```
-┌────────────────────────────────┐
-│ SCORE 000000      DIST  1.2km │  status bar (2 rows)
-│ TIME  01:23      ICE 120m >>  │
-├────────────────────────────────┤
-│                                │
-│    driving viewport (11 rows)  │
-│                                │
-├──────────┬─────────┬──────────┤
-│ E▮▮▮▮F   │   ◯     │ DELIVER  │  instrument panel (9 rows)
-│ RPM ▮▮▮  │ RPM 0850│  3.8km   │  3 panels: drivetrain | tacho | mission
-│ GEAR 3/5 │ SPD  47 │  07:52   │
-│ GRIP ▮▮▮ │         │   20t    │
-└──────────┴─────────┴──────────┘
-```
+### Keep a picture
 
-Left panel: FUEL bar, **RPM bar**, **GEAR** (current/total, flashing red on a refused downshift),
-GRIP bar. Centre: a **tachometer** — the needle is real engine revs and reddens at the redline —
-with numeric RPM and speed under it. The compass and the speedometer dial are gone; the centre
-panel became a tacho when the gearbox arrived, because what you need to read mid-corner is whether
-you are about to lug the engine. Right: mission, distance remaining, time left, gross weight.
+Press **S** on any report page or its full illustration to download a PNG.
+The image keeps every Spectrum pixel as a 4 × 4 square, with no monitor
+stripes or button hints. Saving leaves the page open. The file name includes
+your seed, distance in metres and the page you chose.
+
+![Second load on route 534501, saved in the game](assets/ice-haul-534501-10000m-receipt.png)
+
+### Read the figures
+
+| On screen | What it counts |
+|---|---|
+| TIME, TOP, AVG | Time at the controls, peak speed and average speed including stops on the road. Pauses, depot visits and the crash animation take no time. |
+| CANS, FUEL USED | Cans collected and the fuel the truck actually burned. 128.8% means one full tank plus 28.8% of another. A refill that overflows the tank adds nothing to consumption. |
+| PASSED | Different vehicles you got past in your direction, including passes that earned no bonus. Each vehicle counts once per run. |
+| CLEAN, FOLLOW | Passes and steady follows that earned the +25 and +20 bonuses. A vehicle you followed for points still counts under PASSED if you later overtake it. |
+| FUEL, TANK | Fuel the depot actually added, up to 50% of a tank, then the amount you take away. |
+| BANK, NEXT, NEXT TIME | All the seconds you saved, the new budget and their sum. There is no cap on the bank. |
+
+**RISKIEST PASS** identifies the vehicle and the kilometre where you drew
+level. ONCOMING gives the least time left at the combined closing speed.
+FRONT GAP and REAR GAP show the room available when you moved back over.
+The game compares each margin with the two-second target, using a minimum
+gap of 10 m for a merge. Falling below the target or using the shoulder
+earns TIGHT. Less than half the margin or forcing emergency braking earns
+DANGER. CLEAR means the measured margins held. The rating never changes
+your score. If a pass spans a depot, the saved leg reflects the crossing and
+the run can still record a risky return after the countdown.
+
+### The logbook
+
+Open LOGBOOK and turn the pages with Left/Right. The album and route list
+scroll with Up/Down. Press Enter to open an unlocked picture. Use Left/Right
+to look through the collection and Escape to close it. The first ten depot
+pictures repeat after 50 km, with a special picture at 100 km. Keep driving
+as far as you can. The three ending pictures count towards the album too.
+
+| Stamp | Goal |
+|---|---|
+| FIRST DELIVERY | Deliver a load |
+| ICE MASTER | Accumulate 1 km on ice while on the road in one run |
+| CLEAN PASS | Earn the passing bonus |
+| STEADY HAND | Earn the following bonus |
+| ECO DRIVER | Complete a leg with at most two cans |
+| 50 KM CLUB | Complete ten deliveries in one run |
+
+At each depot and at the end, the logbook remembers total distance,
+longest run, deliveries, stamps, pictures and each route's best score.
+A reload preserves these entries and starts a fresh game. The two tables
+on the SCORES page keep Northern Lights and historical results separate.
+If storage is unavailable, the logbook tells you when entries are temporary.

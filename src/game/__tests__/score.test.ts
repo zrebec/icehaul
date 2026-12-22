@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest'
 import { createScore, accrueScore, addScoreBonus, SCORE_BLOCK_M } from '../score.ts'
 import { resetRoad, getSurfaceAt, type Surface } from '../road.ts'
 import {
-  SCORE_PER_100M, SURFACE_SCORE_MULT, DELIVERY_SCORE, FIRST_TARGET_DIST_M,
+  SCORE_PER_100M, SURFACE_SCORE_MULT, DELIVERY_SCORE, LEG_DISTANCE_M,
 } from '../../config.ts'
 
 const allOf = (s: Surface) => () => s
@@ -27,11 +27,11 @@ function driveAndScore(distanceM: number, stepM: number, surfaceAt: (d: number) 
 
 describe('control numbers', () => {
   it('pays 500 for 5 km of asphalt', () => {
-    expect(driveAndScore(FIRST_TARGET_DIST_M, 10, allOf('asphalt'))).toBe(500)
+    expect(driveAndScore(LEG_DISTANCE_M, 10, allOf('asphalt'))).toBe(500)
   })
 
   it('pays 700 for 5 km of ice', () => {
-    expect(driveAndScore(FIRST_TARGET_DIST_M, 10, allOf('ice'))).toBe(700)
+    expect(driveAndScore(LEG_DISTANCE_M, 10, allOf('ice'))).toBe(700)
   })
 
   it('pays every surface its multiplier, in whole points', () => {
@@ -105,7 +105,7 @@ describe('on a real route', () => {
     // 5 km lands near 543. The reference seed is 48.5 % ice, well above the
     // mean, so it should sit above that and below the all-ice ceiling of 700.
     resetRoad(1_443_866)
-    const points = driveAndScore(FIRST_TARGET_DIST_M, 5, d => getSurfaceAt(d) as Surface)
+    const points = driveAndScore(LEG_DISTANCE_M, 5, d => getSurfaceAt(d) as Surface)
     console.log(`\nseed 1443866 — 5 km of driving scores ${points} (+${DELIVERY_SCORE} on delivery)`)
     expect(points).toBeGreaterThan(500)
     expect(points).toBeLessThan(700)
@@ -113,9 +113,9 @@ describe('on a real route', () => {
 
   it('gives a plain route less than an ice-heavy one', () => {
     resetRoad(1_443_866)
-    const icy = driveAndScore(FIRST_TARGET_DIST_M, 5, d => getSurfaceAt(d) as Surface)
+    const icy = driveAndScore(LEG_DISTANCE_M, 5, d => getSurfaceAt(d) as Surface)
     resetRoad(42)
-    const plain = driveAndScore(FIRST_TARGET_DIST_M, 5, d => getSurfaceAt(d) as Surface)
+    const plain = driveAndScore(LEG_DISTANCE_M, 5, d => getSurfaceAt(d) as Surface)
     console.log(`seed 42 — 5 km of driving scores ${plain}`)
     expect(icy).toBeGreaterThan(plain)
   })

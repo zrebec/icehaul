@@ -1,6 +1,6 @@
 /**
- * Player preferences — the three things the title menu can change, and the only
- * game state that outlives a run.
+ * Player preferences have their own save slot, independent of route records
+ * and the driver logbook.
  *
  * These were `?outline=` and `?glow=` in the URL, which is a fine switch for an
  * A/B test and a poor one for a player. They keep working and still win, because
@@ -18,7 +18,7 @@ import { setContourEnabled } from '../render/road3d.ts'
 import { setGlowSettings } from '../render/vehicleGlow.ts'
 import { GLOW_ALPHA } from '../config.ts'
 
-/** What the title menu owns. Everything else about a run is derived from the seed. */
+/** Settings edited on the Options screen. */
 export interface Prefs {
   glow: boolean
   contour: boolean

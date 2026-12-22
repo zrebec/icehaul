@@ -1,16 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { bestRunLine, createIntroScene, INTRO_HINT } from '../intro.ts'
 import { DEFAULT_PREFS, getPrefs, loadPrefs } from '../../game/prefs.ts'
 
-/**
- * The menu reads input only through zx-kit, so the tests drive zx-kit rather than
- * dispatching DOM events. That is the point of the rewrite: there is one input
- * path now, and a test that fakes it proves the scene has no second one.
- */
+// ZX-KIT supplies movement and the action flag. Enter and Escape go
+// through the same browser events as the live menu.
+function openMenu(scene: ReturnType<typeof createIntroScene>) {
+  scene.onEnter?.(null)
+  onTestFinished(() => scene.onExit?.(null))
+}
+function press(key: string, repeat = false): void {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }))
+}
+
 const input = vi.hoisted(() => ({
   direction: null as 'up' | 'down' | 'left' | 'right' | null,
   flag: false,
-  enter: false,
 }))
 
 vi.mock('zx-kit', async (importOriginal) => {
@@ -27,7 +31,6 @@ vi.mock('zx-kit', async (importOriginal) => {
       input.flag = false
       return f
     },
-    isHeld: (key: string) => key === 'Enter' && input.enter,
     resetInput: vi.fn(),
   }
 })
@@ -47,7 +50,6 @@ beforeEach(() => {
   localStorage.clear()
   input.direction = null
   input.flag = false
-  input.enter = false
   loadPrefs('')
 })
 
@@ -70,9 +72,11 @@ describe('intro scene — starting', () => {
     const onStart = vi.fn()
     const scene = createIntroScene(onStart)
 
-    input.enter = true
+    openMenu(scene)
+    press('Enter')
     scene.update(16)
-    scene.update(16) // still held
+    press('Enter', true)
+    scene.update(16)
     expect(onStart).toHaveBeenCalledTimes(1)
   })
 
@@ -99,6 +103,7 @@ describe('intro scene — starting', () => {
 
     scene.onEnter?.({ name: 'gameover', update: () => undefined, render: () => undefined })
     expect(resetInput).toHaveBeenCalledOnce()
+    scene.onExit?.(null)
   })
 
   it('leaves input alone at boot, where nothing came before it', async () => {
@@ -106,7 +111,7 @@ describe('intro scene — starting', () => {
     vi.mocked(resetInput).mockClear()
     const scene = createIntroScene(() => undefined)
 
-    scene.onEnter?.(null)
+    openMenu(scene)
     expect(resetInput).not.toHaveBeenCalled()
   })
 })
@@ -127,7 +132,7 @@ describe('intro scene — navigation', () => {
 
   it('wraps in both directions across the four items', () => {
     expect(confirmStarts([])).toBe(true)                    // START is first
-    expect(confirmStarts(['up'])).toBe(false)               // wraps to VOLUME
+    expect(confirmStarts(['up'])).toBe(false)               // wraps to OPTIONS
     expect(confirmStarts(['down', 'down', 'down', 'down'])).toBe(true) // full circle
     expect(confirmStarts(['up', 'down'])).toBe(true)        // and back again
   })
@@ -146,13 +151,39 @@ describe('intro scene — navigation', () => {
 })
 
 describe('intro scene — settings', () => {
-  /** Moves the cursor down `n` times. Item order is START, GLOW, CONTOUR, VOLUME. */
+  /** OPTIONS opens with GLOW selected, then CONTOUR, VOLUME, BACK. */
   function selectItem(scene: ReturnType<typeof createIntroScene>, n: number) {
-    for (let i = 0; i < n; i++) {
+    input.direction = 'up'
+    scene.update(16)
+    input.flag = true
+    scene.update(16)
+    for (let i = 1; i < n; i++) {
       input.direction = 'down'
       scene.update(16)
     }
   }
+
+  it('keeps preferences untouched while opening and leaving the logbook and controls', () => {
+    const start = vi.fn()
+    const scene = createIntroScene(start)
+    openMenu(scene)
+    for (let i = 0; i < 2; i++) {
+      input.direction = 'down'
+      scene.update(16)
+      input.flag = true
+      scene.update(16)
+      press('Escape')
+      scene.update(16)
+    }
+    expect(getPrefs()).toEqual(DEFAULT_PREFS)
+    expect(start).not.toHaveBeenCalled()
+    input.direction = 'up'
+    scene.update(16)
+    input.direction = 'up'
+    input.flag = true
+    scene.update(16)
+    expect(start).toHaveBeenCalledOnce()
+  })
 
   it('left and right set GLOW off and on', () => {
     const scene = createIntroScene(() => undefined)
@@ -213,9 +244,9 @@ describe('intro scene — rendering', () => {
     scene.render(ctx)
 
     const fills = (ctx.fillRect as ReturnType<typeof vi.fn>).mock.calls
-    // The picture itself is drawn cell by cell, so the panel is one wide fill
-    // across the full 256px width and exactly seven cell rows tall.
-    expect(fills.some(([x, y, w, h]) => x === 0 && y === 0 && w === 256 && h === 56)).toBe(true)
+    // The four choices occupy a corner. The aurora should remain visible.
+    expect(fills.some(([x, y, w, h]) => x === 0 && y === 0 && w === 256 && h >= 40)).toBe(false)
+    expect(fills.some(([x, y, w, h]) => x === 0 && y === 0 && w <= 112 && h >= 40)).toBe(true)
     // Every menu cell is a filled 8x8 paper block, so the panel is far from the
     // only fill: the picture and the four labels are all in there too.
     expect(fills.length).toBeGreaterThan(100)
